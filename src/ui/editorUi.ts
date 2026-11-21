@@ -273,25 +273,43 @@ function card(h: Hunk, uri: string, label: string, why: WhyInfo | null | undefin
   return md
 }
 
-/** ◆ 7 changes · 3 files, or ◇ Review off in a repo that isn't active. */
+/** ◆ 7 changes · 3 files, or ◇ Review off · 4 files when the file you're in is in a repo where review is off. */
 export class StatusBar implements vscode.Disposable {
   private item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50)
   private sub: vscode.Disposable
+  private sub2: vscode.Disposable
+  private offCounts = new Map<string, number>()
 
   constructor(private store: ReviewStore) {
     this.sub = store.onDidChange(() => this.update())
+    this.sub2 = vscode.window.onDidChangeActiveTextEditor(() => this.update())
     this.update()
+  }
+
+  /** The repo of the file you're looking at, when review is off there. */
+  private offHere(): string | undefined {
+    const ed = vscode.window.activeTextEditor
+    const at = ed && this.store.model.locate(ed.document.uri.fsPath)
+    return at && !this.store.model.isActive(at.root) ? at.root : undefined
   }
 
   update(): void {
     const roots = this.store.model.roots()
     if (!config().get('enabled', true) || !roots.length) return this.item.hide()
     const files = this.store.model.pendingFiles()
-    if (!roots.some((r) => this.store.model.isActive(r))) {
-      this.item.text = '◇ Review off'
-      this.item.tooltip = 'Inline Review is off in this repository. Click to start.'
-      this.item.command = 'inlineReview.start'
-      this.item.color = new vscode.ThemeColor('descriptionForeground')
+    const off = this.offHere() ?? (!roots.some((r) => this.store.model.isActive(r)) ? roots[0] : undefined)
+    if (off) {
+      const n = this.offCounts.get(off)
+      void this.store.model.uncommitted(off).then((c) => {
+        if (c !== this.offCounts.get(off)) {
+          this.offCounts.set(off, c)
+          this.update()
+        }
+      })
+      this.item.text = '◇ Review off' + (n ? ` · ${n} file${n === 1 ? '' : 's'}` : '')
+      this.item.tooltip = `Inline Review is off in ${off.split(/[\\/]/).pop()}. Click to start reviewing here.`
+      this.item.command = { command: 'inlineReview.start', title: 'Start review here', arguments: [off] }
+      this.item.color = n ? undefined : new vscode.ThemeColor('descriptionForeground')
       return this.item.show()
     }
     if (!files.length) return this.item.hide()
@@ -307,6 +325,7 @@ export class StatusBar implements vscode.Disposable {
   dispose(): void {
     this.item.dispose()
     this.sub.dispose()
+    this.sub2.dispose()
   }
 }
 

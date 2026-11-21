@@ -132,12 +132,22 @@ export class ReviewModel {
   }
 
   /** Turns review on: what's there now becomes the accepted starting point. */
-  async start(root: string): Promise<void> {
+  /**
+   * Turns review on. stageFirst: what's there now becomes the accepted starting point (git add -A).
+   * Without it, every uncommitted change already there is up for review too; nothing is staged.
+   */
+  async start(root: string, stageFirst = true): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
-    await repo.git.addAll()
+    if (stageFirst) await repo.git.addAll()
     await repo.git.setActive(true)
     await this.refreshRepo(root)
+  }
+
+  /** How many files are uncommitted in a repo whether or not review is on (for "review these?" prompts). */
+  async uncommitted(root: string): Promise<number> {
+    const repo = this.repos.get(root)
+    return repo ? (await repo.git.pending()).length : 0
   }
 
   /** Turns review off. Git is left exactly as it is. */

@@ -15,7 +15,7 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 
 ### The flow
 
-1. Run 2–3 Claude sessions as usual. When Claude first edits a file in a **worktree**, review turns on there by itself. Nothing is staged; your main checkout is never touched. For a main checkout, run **Inline Review: Start review here**.
+1. Run 2–3 Claude sessions as usual. When Claude first edits a file in a **worktree**, review turns on there by itself (nothing is staged). In a **main checkout** (a normal clone) it doesn't turn on by itself, because your own work may be there. Instead, Claude's band shows `<repo>: review is off  [Review in editor]`, Cursor offers "Review them", and the status bar shows `◇ Review off · N files`. Any of them turns it on, and you choose: review everything uncommitted, or start fresh from now.
 2. Click **Open in editor** on Claude's band (or run **Inline Review: Open review window**). One Cursor/VS Code window opens with every worktree under review, each in **its own color** (🟦 🟩 🟧 🟪 🟥 🟨 🟫 ⬜).
 3. Each change is tinted in its worktree's color, with `🟦 be-kling4  ✅ Accept  ❌ Reject  💬 Ask  ⧉ Diff` above it. **Hover** a change to see **why it exists**: your request and what Claude said before the edit.
 4. **💬 Ask** opens a thread under the change. **Ask** answers from a copy of the session that wrote it, so it knows why. **Fix** sends your request to that session, and the result shows up as a new change to review.
@@ -52,7 +52,7 @@ Run **Inline Review: Set up usage tracking** once. It adds a status-line script 
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.4.0.vsix      # VS Code
+code --install-extension inline-review-0.4.1.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.

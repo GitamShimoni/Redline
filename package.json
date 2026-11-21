@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,

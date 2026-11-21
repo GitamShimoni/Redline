@@ -47,6 +47,9 @@ export class ReviewStore implements vscode.Disposable {
   sessions: SessionBeat[] = []
   usage: Array<Record<string, number | string | null>> = []
   private sharedEmitter = new vscode.EventEmitter<void>()
+  private offEmitter = new vscode.EventEmitter<string>()
+  /** A file changed on disk in a repo where review is off (an agent or a tool wrote it). */
+  readonly onDidChangeOffRepo = this.offEmitter.event
   /** Fires when the registry, sessions or usage files change (the mod writes them). */
   readonly onDidChangeShared = this.sharedEmitter.event
 
@@ -143,7 +146,9 @@ export class ReviewStore implements vscode.Disposable {
     const watcher = vscode.workspace.createFileSystemWatcher('**/*')
     const onFs = (uri: vscode.Uri) => {
       const at = this.model.locate(uri.fsPath)
-      if (at && !at.rel.split('/').includes('.git')) this.scheduleRepo(at.root)
+      if (!at || at.rel.split('/').includes('.git')) return
+      this.scheduleRepo(at.root)
+      if (!this.model.isActive(at.root) && enabled()) this.offEmitter.fire(at.root)
     }
     this.disposables.push(
       watcher,
@@ -266,5 +271,6 @@ export class ReviewStore implements vscode.Disposable {
     for (const d of this.disposables) d.dispose()
     this.emitter.dispose()
     this.sharedEmitter.dispose()
+    this.offEmitter.dispose()
   }
 }

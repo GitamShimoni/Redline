@@ -163,3 +163,20 @@ describe('the gate follows Claude’s shell', () => {
     expect(held.deny).toContain('pending')
   })
 })
+
+describe('a main checkout Claude edits', () => {
+  it('says review is off, and /inline-review start turns it on without staging', async () => {
+    const { home, r } = setup()
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    writeFileSync(path.join(r.root, 'a.txt'), 'claude\n')
+    await h.fire('tool.call', { tool: 'Edit', file_path: path.join(r.root, 'a.txt'), new_string: 'claude' })
+    expect(h.toasts.some((t) => t.includes('Review is off in'))).toBe(true)
+    const out = (await h.fire('command.run', { args: 'start' })) as { text: string }
+    expect(out.text).toContain('Review is on in')
+    expect(existsSync(path.join(r.root, '.git', 'inline-review', 'active'))).toBe(true)
+    expect(execFileSync('git', ['-C', r.root, 'diff', '--cached', '--name-only'], { encoding: 'utf8' })).toBe('')
+    const reg = JSON.parse(readFileSync(path.join(home, '.claude/inline-review/registry.json'), 'utf8'))
+    expect(reg.worktrees.map((w: { path: string }) => w.path)).toContain(r.root)
+  })
+})

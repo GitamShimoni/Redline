@@ -231,18 +231,27 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (!root) return void vscode.window.showInformationMessage('Inline Review: no git repository in this workspace.')
     const pending = await model.git(root)!.pending()
     const name = vscode.workspace.asRelativePath(root, false) || root
+    let stageFirst = false
     if (pending.length) {
-      const go = await vscode.window.showWarningMessage(
+      const n = `${pending.length} uncommitted file${pending.length === 1 ? '' : 's'}`
+      const review = `Review these ${pending.length}`
+      const fresh = 'Start fresh'
+      const go = await vscode.window.showInformationMessage(
         `Start review in ${name}?`,
         {
           modal: true,
-          detail: `Your ${pending.length} current uncommitted file${pending.length === 1 ? '' : 's'} will be staged as the starting point. From then on, every unstaged change shows up for review.`,
+          detail:
+            `${name} has ${n} right now.\n\n` +
+            `"${review}": they all show up for review now (choose this when Claude already made changes).\n` +
+            `"${fresh}": they count as accepted (staged), and only changes from now on show up.`,
         },
-        'Start review',
+        review,
+        fresh,
       )
-      if (go !== 'Start review') return
+      if (!go) return
+      stageFirst = go === fresh
     }
-    await model.start(root)
+    await model.start(root, stageFirst)
     await updateRegistry((r) => upsertWorktree(r, { path: root, name: root.split(/[\\/]/).pop() }))
     await store.refreshShared()
     await store.refreshRepo(root)
@@ -411,7 +420,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       }),
     )
 
-  reg('inlineReview.start', () => start())
+  reg('inlineReview.start', (root) => start(typeof root === 'string' ? root : undefined))
   reg('inlineReview.stop', async () => {
     const root = await pickRoot(true)
     if (!root) return

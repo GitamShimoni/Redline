@@ -1,7 +1,7 @@
 {
   "name": "inline-review",
   "displayName": "Inline Review",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Shows above the prompt when Claude's changes are waiting for review in your editor (with the Inline Review VS Code / Cursor extension)",
   "author": { "name": "Gitam" },
   "keywords": ["review", "diff", "mod"]

@@ -38,6 +38,8 @@ const S = {
   wts: new Map(),
   /** worktree roots this session edited */
   mine: new Set(),
+  /** main checkouts Claude edited where review is off: root → name (shown on the band with a Start button) */
+  off: new Map(),
   /** root → pending summary */
   pending: new Map(),
   usage: null,
@@ -327,7 +329,7 @@ async function start($) {
     await $.command.register({
       name: 'inline-review',
       description: 'Review in your editor: status, open, editor code|cursor, gate on|off',
-      argumentHint: '[open|editor code|editor cursor|gate on|gate off]',
+      argumentHint: '[open|start|editor code|editor cursor|gate on|gate off]',
       immediate: true,
     })
   } catch (err) {
@@ -349,13 +351,35 @@ async function afterEdit($, file, newText) {
   const wt = await worktreeOf($, dirname(file))
   if (!wt) return
   if (!(await refreshActive($, wt))) {
-    if (!wt.linked) return // a main checkout: the user starts review there themselves
+    if (!wt.linked) {
+      // A main checkout: it may hold the user's own work, so review isn't turned on silently. Say so instead.
+      if (!S.off.has(wt.root)) {
+        S.off.set(wt.root, basename(wt.root))
+        $.ui.toast(
+          `Review is off in ${basename(wt.root)}. Press "Review in editor" above the prompt to review Claude's changes there.`,
+        )
+      }
+      $.ui.invalidate('ui.render')
+      return
+    }
     await activate($, wt)
   } else if (!S.mine.has(wt.root)) await registerWorktree($, wt)
   S.mine.add(wt.root)
   await recordWhy($, wt, file, newText)
   await pendingOf($, wt)
   $.ui.invalidate('ui.render')
+}
+
+/** Turns review on in a main checkout from the band: nothing is staged, so every uncommitted change is up for review. */
+async function reviewHere($, root) {
+  const wt = await worktreeOf($, root)
+  if (!wt) return
+  if (!(await refreshActive($, wt))) await activate($, wt)
+  S.off.delete(root)
+  S.mine.add(root)
+  await pendingOf($, wt)
+  $.ui.invalidate('ui.render')
+  await openInEditor($)
 }
 
 async function gate($, e) {
@@ -406,6 +430,14 @@ async function runCommand($, e) {
     await openInEditor($)
     return {}
   }
+  if (arg === 'start') {
+    const wt = await worktreeOf($, S.shellCwd || S.cwd)
+    if (!wt) return { text: 'Not in a git repository.' }
+    await reviewHere($, wt.root)
+    return {
+      text: `Review is on in ${basename(wt.root)}. Every uncommitted change there is up for review in your editor.`,
+    }
+  }
   await refresh($)
   const parts = [...S.pending.entries()].filter(([, s]) => s.files)
   if (!parts.length) return { text: 'Nothing to review in this session’s worktrees.' }
@@ -424,10 +456,23 @@ async function band($, e) {
   }
   const u = S.usage
   const usage = u ? (u.contextPct != null ? 'ctx ' + Math.round(u.contextPct) + '% · ' : '') + usageText(u) : ''
-  if (!files && !usage && !S.gateOff) return null
+  for (const root of [...S.off.keys()]) {
+    const wt = await worktreeOf($, root)
+    if (wt && (await refreshActive($, wt))) S.off.delete(root)
+  }
+  if (!files && !usage && !S.gateOff && !S.off.size) return null
   const { Box, Text, Button } = $.ui.resolve(e)
   const desktop = e.surface !== 'terminal'
+  const btn = (key, label, onPress) => Button(desktop ? { key, label, onPress } : { key, label, onPress, plain: true })
   const children = []
+  for (const [root, name] of S.off) {
+    children.push(Text({ color: 'yellow', children: [name + ': review is off'] }))
+    children.push(
+      btn('ir-start-' + name, 'Review in editor', () => {
+        reviewHere($, root).catch((err) => logError($, 'start review', err))
+      }),
+    )
+  }
   if (files) children.push(Text({ children: [parts.join('  ') + ' to review'] }))
   if (S.gateOff) children.push(Text({ color: 'yellow', children: ['gate off'] }))
   if (usage) children.push(Text({ dimColor: true, children: [usage] }))
@@ -435,13 +480,7 @@ async function band($, e) {
     const open = () => {
       openInEditor($).catch((err) => logError($, 'open', err))
     }
-    children.push(
-      Button(
-        desktop
-          ? { key: 'ir-open', label: 'Open in editor', onPress: open }
-          : { key: 'ir-open', label: 'Open in editor', onPress: open, plain: true },
-      ),
-    )
+    children.push(btn('ir-open', 'Open in editor', open))
   }
   return Box({
     flexDirection: 'row',
