@@ -4,8 +4,8 @@ import { acceptFile, acceptHunk, rejectFile, rejectHunk } from '../review/action
 import type { FileReview, RepoFile } from '../review/model'
 import type { Doc, Outcome } from '../review/types'
 import { IndexContent } from './editorUi'
-import { anchorLine, nextTarget, type NavFile } from './plan'
-import type { ReviewStore } from './store'
+import { anchorLine, nextFile, nextTarget, type NavFile } from './plan'
+import { config, type ReviewStore } from './store'
 
 /** The Doc the actions use, over a VS Code document: edits go through WorkspaceEdit, so Cmd+Z undoes them. */
 export function vscodeDoc(doc: vscode.TextDocument): Doc {
@@ -93,6 +93,63 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
 
   const openDocFor = (uri: vscode.Uri) =>
     vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString())
+
+  const pendingKeys = () => model.pendingFiles().map((f) => vscode.Uri.file(f.fsPath).toString())
+
+  const reveal = (ed: vscode.TextEditor, line: number) => {
+    const pos = new vscode.Position(line, 0)
+    ed.selection = new vscode.Selection(pos, pos)
+    ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+  }
+
+  /** Opens a pending file at its first change (a deleted file shows its accepted version). */
+  const openAtFirstChange = async (key: string) => {
+    const uri = vscode.Uri.parse(key)
+    const f = model.pendingFiles().find((p) => vscode.Uri.file(p.fsPath).toString() === key)
+    if (f?.status === 'deleted') return fullDiff(uri)
+    const doc = await vscode.workspace.openTextDocument(uri)
+    const ed = await vscode.window.showTextDocument(doc, { preview: false })
+    await store.refreshDoc(doc)
+    const first = store.review(uri)?.hunks[0]
+    reveal(ed, first ? anchorLine(first, doc.lineCount) : 0)
+  }
+
+  const goFile = async (dir: 1 | -1) => {
+    const key = nextFile(pendingKeys(), vscode.window.activeTextEditor?.document.uri.toString(), dir)
+    if (key) await openAtFirstChange(key)
+  }
+
+  /**
+   * After an accept or reject in the editor: go to the next change in this file, or, when the
+   * file is done, to the next file to review (Cursor-style). keysBefore is the list as it was
+   * before the action, so "next" means the file after this one.
+   */
+  const advance = async (uri: vscode.Uri, keysBefore: string[]) => {
+    const key = uri.toString()
+    const rev = store.review(uri)
+    const ed = vscode.window.activeTextEditor
+    if (rev?.hunks.length) {
+      if (!ed || ed.document.uri.toString() !== key) return
+      const line = ed.selection.active.line
+      const next = rev.hunks.find((h) => anchorLine(h, ed.document.lineCount) >= line) ?? rev.hunks[0]!
+      return reveal(ed, anchorLine(next, ed.document.lineCount))
+    }
+    if (!config().get<boolean>('autoAdvance', true)) return
+    const left = new Set(pendingKeys())
+    if (!left.size) return void vscode.window.setStatusBarMessage('$(check) All changes reviewed', 3000)
+    const i = keysBefore.indexOf(key)
+    const order = i >= 0 ? [...keysBefore.slice(i + 1), ...keysBefore.slice(0, i)] : keysBefore
+    const target = order.find((k) => left.has(k)) ?? [...left][0]!
+    await openAtFirstChange(target)
+  }
+
+  /** Runs a file action from the editor, then moves on to the next file when this one is done. */
+  const withAdvance = async (arg: vscode.Uri | undefined, fn: () => Promise<void>) => {
+    const uri = arg ?? vscode.window.activeTextEditor?.document.uri
+    const before = pendingKeys()
+    await fn()
+    if (uri) await advance(uri, before)
+  }
 
   const doAcceptFile = async (arg: unknown) => {
     const f = await fileArgs(arg)
@@ -320,19 +377,28 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   reg('inlineReview.acceptHunk', async (u, id) => {
     const t = await target(u, id)
     if (!t) return
-    report(await acceptHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id))
+    const before = pendingKeys()
+    const out = await acceptHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
+    report(out)
     await refreshAfter(t.rev.root)
+    if (out.ok) await advance(t.doc.uri, before)
   })
   reg('inlineReview.rejectHunk', async (u, id) => {
     const t = await target(u, id)
     if (!t) return
-    if (t.rev.status === 'added' && t.hunk.newStart === 0 && t.hunk.newLines.length === t.doc.lineCount)
-      return doRejectFile(t.doc.uri)
-    report(await rejectHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id))
+    // Rejecting the only change of a new file is rejecting the file: it's deleted (after a confirm)
+    if (t.rev.status === 'added' && t.rev.hunks.length === 1)
+      return withAdvance(t.doc.uri, () => doRejectFile(t.doc.uri))
+    const before = pendingKeys()
+    const out = await rejectHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
+    report(out)
     await refreshAfter(t.rev.root)
+    if (out.ok) await advance(t.doc.uri, before)
   })
-  reg('inlineReview.acceptFile', (u) => doAcceptFile(u))
-  reg('inlineReview.rejectFile', (u) => doRejectFile(u))
+  reg('inlineReview.acceptFile', (u) => withAdvance(toUri(u), () => doAcceptFile(u)))
+  reg('inlineReview.rejectFile', (u) => withAdvance(toUri(u), () => doRejectFile(u)))
+  reg('inlineReview.nextFile', () => goFile(1))
+  reg('inlineReview.prevFile', () => goFile(-1))
   reg('inlineReview.acceptAll', acceptAll)
   reg('inlineReview.rejectAll', rejectAll)
   reg('inlineReview.next', () => go(1))

@@ -3,22 +3,9 @@ import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'))
-const ids = [
-  'start',
-  'stop',
-  'acceptBaseline',
-  'acceptHunk',
-  'rejectHunk',
-  'acceptFile',
-  'rejectFile',
-  'acceptAll',
-  'rejectAll',
-  'next',
-  'prev',
-  'list',
-  'fullDiff',
-  'showInline',
-].map((s) => 'inlineReview.' + s)
+// Every command the code registers, read from the source
+const source = readFileSync(path.join(__dirname, '..', 'src', 'ui', 'commands.ts'), 'utf8')
+const ids = [...source.matchAll(/reg\('(inlineReview\.[A-Za-z]+)'/g)].map((m) => m[1]!)
 
 describe('manifest', () => {
   it('declares every command the extension registers', () => {

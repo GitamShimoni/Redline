@@ -75,3 +75,51 @@ describe('nextTarget', () => {
     expect(nextTarget([], null, 1)).toBeNull()
   })
 })
+
+import { pillLine, pillParts, positionLabel } from '../../src/ui/plan'
+
+describe('floating pills', () => {
+  it('sit at the end of the last new line, or at the removal point', () => {
+    const [h] = computeHunks(L('a', 'b'), L('a', 'X', 'Y', 'b'))
+    expect(pillLine(h!, 5)).toBe(2)
+    const [d] = computeHunks(L('a', 'b', 'c'), L('a', 'c'))
+    expect(pillLine(d!, 3)).toBe(1)
+  })
+  it('have Accept and Reject with keys, and a removed pill only for removals', () => {
+    const [h] = computeHunks(L('a', 'b', 'c'), L('a', 'X'))
+    const parts = pillParts(h!, 'u', true)
+    expect(parts.filter((p) => p.command).map((p) => [p.command, p.text.trim()])).toEqual([
+      ['inlineReview.acceptHunk', '✓ Accept ⌥⌘Y'],
+      ['inlineReview.rejectHunk', '✕ Reject ⌥⌘N'],
+      ['inlineReview.showInline', '⌄ 2 removed'],
+    ])
+    expect(parts[0]!.args).toEqual(['u', h!.id])
+    const [one] = computeHunks(L('a'), L('b'))
+    expect(pillParts(one!, 'u', false).filter((p) => p.command)).toHaveLength(2)
+    expect(pillParts(one!, 'u', false)[0]!.text).toContain('Ctrl+Alt+Y')
+  })
+  it('label the change at the cursor', () => {
+    const hs = computeHunks(L('a', 'b', 'c', 'd'), L('A', 'b', 'c', 'D'))
+    expect(positionLabel(hs, 3, 5)).toBe('Change 2 of 2')
+    expect(positionLabel(hs, 1, 5)).toBe('2 changes')
+  })
+})
+
+import { fileLabel, nextFile } from '../../src/ui/plan'
+
+describe('file navigation', () => {
+  const keys = ['a', 'b', 'c']
+  it('moves between files and wraps', () => {
+    expect(nextFile(keys, 'a', 1)).toBe('b')
+    expect(nextFile(keys, 'c', 1)).toBe('a')
+    expect(nextFile(keys, 'a', -1)).toBe('c')
+    expect(nextFile(keys, 'zzz', 1)).toBe('a')
+    expect(nextFile(keys, undefined, -1)).toBe('c')
+    expect(nextFile([], 'a', 1)).toBeUndefined()
+  })
+  it('labels the position', () => {
+    expect(fileLabel(keys, 'b')).toBe('File 2 of 3')
+    expect(fileLabel(keys, 'x')).toBe('3 files to review')
+    expect(fileLabel(['a'], undefined)).toBe('1 file to review')
+  })
+})

@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review an AI agent's changes inline, Cursor-style: accept or reject each change. The git index is what you accepted.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -33,72 +33,230 @@
           "default": true,
           "description": "Show the old version of a one-line edit as faded text after the line."
         },
-        "inlineReview.codeLens": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show Accept / Reject buttons above each change."
+        "inlineReview.buttons": {
+          "type": "string",
+          "enum": [
+            "floating",
+            "codelens",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Accept / Reject pills at the end of each change, plus a review bar in the status bar (Cursor-style)",
+            "Accept / Reject links above each change",
+            "No buttons: use the keys, the hover card, or the review list"
+          ],
+          "default": "floating",
+          "description": "How the Accept / Reject buttons are shown."
         },
         "inlineReview.maxFileSizeKB": {
           "type": "number",
           "default": 1024,
           "description": "Larger files get file-level Accept / Reject only."
+        },
+        "inlineReview.autoAdvance": {
+          "type": "boolean",
+          "default": true,
+          "description": "After the last change in a file is accepted or rejected, open the next file to review."
         }
       }
     },
     "commands": [
-      { "command": "inlineReview.start", "title": "Start review here", "category": "Inline Review" },
-      { "command": "inlineReview.stop", "title": "Stop review here", "category": "Inline Review" },
-      { "command": "inlineReview.acceptBaseline", "title": "Accept current state as baseline", "category": "Inline Review" },
-      { "command": "inlineReview.acceptHunk", "title": "Accept change", "category": "Inline Review", "icon": "$(check)" },
-      { "command": "inlineReview.rejectHunk", "title": "Reject change", "category": "Inline Review", "icon": "$(close)" },
-      { "command": "inlineReview.acceptFile", "title": "Accept file", "category": "Inline Review", "icon": "$(check-all)" },
-      { "command": "inlineReview.rejectFile", "title": "Reject file", "category": "Inline Review", "icon": "$(discard)" },
-      { "command": "inlineReview.acceptAll", "title": "Accept all changes", "category": "Inline Review" },
-      { "command": "inlineReview.rejectAll", "title": "Reject all changes", "category": "Inline Review" },
-      { "command": "inlineReview.next", "title": "Next change", "category": "Inline Review", "icon": "$(arrow-down)" },
-      { "command": "inlineReview.prev", "title": "Previous change", "category": "Inline Review", "icon": "$(arrow-up)" },
-      { "command": "inlineReview.list", "title": "Show changes to review", "category": "Inline Review" },
-      { "command": "inlineReview.fullDiff", "title": "Full diff", "category": "Inline Review", "icon": "$(diff)" },
-      { "command": "inlineReview.showInline", "title": "Show removed lines inline", "category": "Inline Review" }
+      {
+        "command": "inlineReview.start",
+        "title": "Start review here",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.stop",
+        "title": "Stop review here",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.acceptBaseline",
+        "title": "Accept current state as baseline",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.acceptHunk",
+        "title": "Accept change",
+        "category": "Inline Review",
+        "icon": "$(check)"
+      },
+      {
+        "command": "inlineReview.rejectHunk",
+        "title": "Reject change",
+        "category": "Inline Review",
+        "icon": "$(close)"
+      },
+      {
+        "command": "inlineReview.acceptFile",
+        "title": "Accept file",
+        "category": "Inline Review",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "inlineReview.rejectFile",
+        "title": "Reject file",
+        "category": "Inline Review",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "inlineReview.acceptAll",
+        "title": "Accept all changes",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.rejectAll",
+        "title": "Reject all changes",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.next",
+        "title": "Next change",
+        "category": "Inline Review",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "inlineReview.prev",
+        "title": "Previous change",
+        "category": "Inline Review",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "inlineReview.nextFile",
+        "title": "Next file to review",
+        "category": "Inline Review",
+        "icon": "$(chevron-right)"
+      },
+      {
+        "command": "inlineReview.prevFile",
+        "title": "Previous file to review",
+        "category": "Inline Review",
+        "icon": "$(chevron-left)"
+      },
+      {
+        "command": "inlineReview.list",
+        "title": "Show changes to review",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.fullDiff",
+        "title": "Full diff",
+        "category": "Inline Review",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "inlineReview.showInline",
+        "title": "Show removed lines inline",
+        "category": "Inline Review"
+      }
     ],
     "menus": {
       "editor/title": [
-        { "command": "inlineReview.acceptFile", "when": "inlineReview.fileHasPending", "group": "navigation@1" },
-        { "command": "inlineReview.rejectFile", "when": "inlineReview.fileHasPending", "group": "navigation@2" },
-        { "command": "inlineReview.fullDiff", "when": "inlineReview.fileHasPending", "group": "navigation@3" },
-        { "command": "inlineReview.next", "when": "inlineReview.hasPending", "group": "navigation@4" }
+        {
+          "command": "inlineReview.acceptFile",
+          "when": "inlineReview.fileHasPending",
+          "group": "navigation@1"
+        },
+        {
+          "command": "inlineReview.rejectFile",
+          "when": "inlineReview.fileHasPending",
+          "group": "navigation@2"
+        },
+        {
+          "command": "inlineReview.fullDiff",
+          "when": "inlineReview.fileHasPending",
+          "group": "navigation@3"
+        },
+        {
+          "command": "inlineReview.next",
+          "when": "inlineReview.hasPending",
+          "group": "navigation@4"
+        }
       ],
       "commandPalette": [
-        { "command": "inlineReview.showInline", "when": "false" }
+        {
+          "command": "inlineReview.showInline",
+          "when": "false"
+        }
       ]
     },
     "keybindings": [
-      { "command": "inlineReview.acceptHunk", "key": "ctrl+alt+y", "mac": "alt+cmd+y", "when": "editorTextFocus && inlineReview.hasPending" },
-      { "command": "inlineReview.rejectHunk", "key": "ctrl+alt+n", "mac": "alt+cmd+n", "when": "editorTextFocus && inlineReview.hasPending" },
-      { "command": "inlineReview.next", "key": "alt+]", "when": "inlineReview.hasPending" },
-      { "command": "inlineReview.prev", "key": "alt+[", "when": "inlineReview.hasPending" },
-      { "command": "inlineReview.list", "key": "ctrl+alt+r", "mac": "alt+cmd+r", "when": "inlineReview.hasPending" }
+      {
+        "command": "inlineReview.acceptHunk",
+        "key": "ctrl+alt+y",
+        "mac": "alt+cmd+y",
+        "when": "editorTextFocus && inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.rejectHunk",
+        "key": "ctrl+alt+n",
+        "mac": "alt+cmd+n",
+        "when": "editorTextFocus && inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.next",
+        "key": "alt+]",
+        "when": "inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.prev",
+        "key": "alt+[",
+        "when": "inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.nextFile",
+        "key": "alt+shift+]",
+        "when": "inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.prevFile",
+        "key": "alt+shift+[",
+        "when": "inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.list",
+        "key": "ctrl+alt+r",
+        "mac": "alt+cmd+r",
+        "when": "inlineReview.hasPending"
+      }
     ],
     "colors": [
       {
         "id": "inlineReview.addedLineBackground",
         "description": "Background of lines added by a pending change.",
-        "defaults": { "dark": "diffEditor.insertedLineBackground", "light": "diffEditor.insertedLineBackground", "highContrast": "diffEditor.insertedLineBackground" }
+        "defaults": {
+          "dark": "diffEditor.insertedLineBackground",
+          "light": "diffEditor.insertedLineBackground",
+          "highContrast": "diffEditor.insertedLineBackground"
+        }
       },
       {
         "id": "inlineReview.addedWordBackground",
         "description": "Background of the changed words in a one-line edit.",
-        "defaults": { "dark": "diffEditor.insertedTextBackground", "light": "diffEditor.insertedTextBackground", "highContrast": "diffEditor.insertedTextBackground" }
+        "defaults": {
+          "dark": "diffEditor.insertedTextBackground",
+          "light": "diffEditor.insertedTextBackground",
+          "highContrast": "diffEditor.insertedTextBackground"
+        }
       },
       {
         "id": "inlineReview.removedSeam",
         "description": "The dashed line marking where code was removed.",
-        "defaults": { "dark": "editorGutter.deletedBackground", "light": "editorGutter.deletedBackground", "highContrast": "editorGutter.deletedBackground" }
+        "defaults": {
+          "dark": "editorGutter.deletedBackground",
+          "light": "editorGutter.deletedBackground",
+          "highContrast": "editorGutter.deletedBackground"
+        }
       },
       {
         "id": "inlineReview.ghostText",
         "description": "The old version shown after a one-line edit.",
-        "defaults": { "dark": "editorCodeLens.foreground", "light": "editorCodeLens.foreground", "highContrast": "editorCodeLens.foreground" }
+        "defaults": {
+          "dark": "editorCodeLens.foreground",
+          "light": "editorCodeLens.foreground",
+          "highContrast": "editorCodeLens.foreground"
+        }
       }
     ]
   },

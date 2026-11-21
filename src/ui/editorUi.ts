@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import { isOneLineEdit } from '../core/hunks'
-import { anchorLine, hoverMarkdown, planDecorations } from './plan'
+import { anchorLine, fileLabel, hoverMarkdown, pillLine, pillParts, planDecorations, positionLabel } from './plan'
 import { config, type ReviewStore } from './store'
 
 const color = (id: string) => new vscode.ThemeColor(id)
@@ -92,7 +92,7 @@ export class Lenses implements vscode.CodeLensProvider {
   }
 
   provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
-    if (!config().get('codeLens', true)) return []
+    if (config().get<string>('buttons', 'floating') !== 'codelens') return []
     const rev = this.store.review(doc.uri)
     if (!rev) return []
     const uri = doc.uri.toString()
@@ -122,6 +122,99 @@ export class Lenses implements vscode.CodeLensProvider {
         new vscode.CodeLens(range, { title: '$(diff) Diff', command: 'inlineReview.fullDiff', arguments: [uri] }),
       ]
     })
+  }
+}
+
+/**
+ * Cursor-style floating buttons: clickable pills at the end of each change's last line.
+ * Inlay hints are the only clickable element an extension can put inside the code.
+ */
+export class Pills implements vscode.InlayHintsProvider {
+  private emitter = new vscode.EventEmitter<void>()
+  readonly onDidChangeInlayHints = this.emitter.event
+
+  constructor(private store: ReviewStore) {
+    store.onDidChange(() => this.emitter.fire())
+  }
+
+  provideInlayHints(doc: vscode.TextDocument, range: vscode.Range): vscode.InlayHint[] {
+    if (config().get<string>('buttons', 'floating') !== 'floating') return []
+    const rev = this.store.review(doc.uri)
+    if (!rev) return []
+    const uri = doc.uri.toString()
+    const mac = process.platform === 'darwin'
+    return rev.hunks
+      .map((h) => ({ h, line: pillLine(h, doc.lineCount) }))
+      .filter(({ line }) => line >= range.start.line && line <= range.end.line)
+      .map(({ h, line }) => {
+        const parts = pillParts(h, uri, mac).map((p) => {
+          const part = new vscode.InlayHintLabelPart(p.text)
+          if (p.tooltip) part.tooltip = p.tooltip
+          if (p.command) part.command = { title: p.text.trim(), command: p.command, arguments: p.args }
+          return part
+        })
+        const hint = new vscode.InlayHint(doc.lineAt(line).range.end, parts)
+        hint.paddingLeft = true
+        return hint
+      })
+  }
+}
+
+/**
+ * The review bar, Cursor-style, at the bottom right. While anything is pending:
+ * ‹ File 2 of 3 ›    and when this file has changes:   ↑ Change 2 of 5 ↓   ✕ Reject file   ✓ Accept file
+ */
+export class ReviewBar implements vscode.Disposable {
+  private items = [
+    { text: '$(chevron-left)', tooltip: 'Previous file to review (⌥⇧[)', command: 'inlineReview.prevFile' },
+    { text: '', tooltip: 'All changes to review', command: 'inlineReview.list' },
+    { text: '$(chevron-right)', tooltip: 'Next file to review (⌥⇧])', command: 'inlineReview.nextFile' },
+    { text: '$(arrow-up)', tooltip: 'Previous change (⌥[)', command: 'inlineReview.prev' },
+    { text: '', tooltip: 'Change at the cursor', command: undefined },
+    { text: '$(arrow-down)', tooltip: 'Next change (⌥])', command: 'inlineReview.next' },
+    { text: '$(close) Reject file', tooltip: 'Reject every change in this file', command: 'inlineReview.rejectFile' },
+    { text: '$(check) Accept file', tooltip: 'Accept every change in this file', command: 'inlineReview.acceptFile' },
+  ].map((d, i) => {
+    const it = vscode.window.createStatusBarItem('inlineReview.bar.' + i, vscode.StatusBarAlignment.Right, 1000 - i)
+    it.name = 'Inline Review: ' + d.tooltip
+    it.text = d.text
+    it.tooltip = d.tooltip
+    it.command = d.command
+    return it
+  })
+  private subs: vscode.Disposable[]
+
+  constructor(private store: ReviewStore) {
+    this.items[7]!.backgroundColor = new vscode.ThemeColor('statusBarItem.prominentBackground')
+    this.subs = [
+      store.onDidChange(() => this.update()),
+      vscode.window.onDidChangeActiveTextEditor(() => this.update()),
+      vscode.window.onDidChangeTextEditorSelection(() => this.update()),
+    ]
+    this.update()
+  }
+
+  update(): void {
+    const show = (on: boolean, from: number, to: number) => {
+      for (let i = from; i <= to; i++) {
+        if (on) this.items[i]!.show()
+        else this.items[i]!.hide()
+      }
+    }
+    const keys = this.store.model.pendingFiles().map((f) => vscode.Uri.file(f.fsPath).toString())
+    const ed = vscode.window.activeTextEditor
+    const rev = ed && this.store.review(ed.document.uri)
+    const floating = config().get<string>('buttons', 'floating') === 'floating'
+    if (!floating || !keys.length) return show(false, 0, 7)
+    this.items[1]!.text = fileLabel(keys, ed?.document.uri.toString())
+    show(true, 0, 2)
+    if (!ed || !rev?.hunks.length) return show(false, 3, 7)
+    this.items[4]!.text = positionLabel(rev.hunks, ed.selection.active.line, ed.document.lineCount)
+    show(true, 3, 7)
+  }
+
+  dispose(): void {
+    for (const d of [...this.items, ...this.subs]) d.dispose()
   }
 }
 

@@ -68,6 +68,61 @@ export function hoverMarkdown(h: Hunk, uri: string): string {
   return [title, '', fence + 'diff', ...body, fence, '', links.join(' &nbsp;·&nbsp; ')].join('\n')
 }
 
+export interface PillPart {
+  text: string
+  tooltip?: string
+  command?: string
+  args?: unknown[]
+}
+
+/** The line a change's floating pills sit at the end of: its last new line, or the line where code was removed. */
+export function pillLine(h: Hunk, lineCount: number): number {
+  return h.newLines.length ? h.newStart + h.newLines.length - 1 : anchorLine(h, lineCount)
+}
+
+/** The floating Accept / Reject pills for one change, Cursor-style, with the key in each label. */
+export function pillParts(h: Hunk, uri: string, mac: boolean): PillPart[] {
+  const accept = mac ? '⌥⌘Y' : 'Ctrl+Alt+Y'
+  const reject = mac ? '⌥⌘N' : 'Ctrl+Alt+N'
+  const removed = h.oldLines.length > 0 && !isOneLineEdit(h)
+  return [
+    {
+      text: ' ✓ Accept ' + accept + ' ',
+      tooltip: 'Accept this change (stage it)',
+      command: 'inlineReview.acceptHunk',
+      args: [uri, h.id],
+    },
+    { text: ' │ ' },
+    {
+      text: ' ✕ Reject ' + reject + ' ',
+      tooltip: 'Reject this change (Cmd+Z undoes)',
+      command: 'inlineReview.rejectHunk',
+      args: [uri, h.id],
+    },
+    ...(removed
+      ? [
+          { text: ' │ ' },
+          {
+            text: ' ⌄ ' + h.oldLines.length + ' removed ',
+            tooltip: 'Show the removed lines inline',
+            command: 'inlineReview.showInline',
+            args: [uri, h.id],
+          },
+        ]
+      : []),
+  ]
+}
+
+/** "Change 2 of 5" for the change at the cursor, or "5 changes" when the cursor isn't in one. */
+export function positionLabel(hunks: Hunk[], line: number, lineCount: number): string {
+  const i = hunks.findIndex(
+    (h) =>
+      (line >= h.newStart && line < h.newStart + Math.max(1, h.newLines.length)) || anchorLine(h, lineCount) === line,
+  )
+  const n = hunks.length
+  return i >= 0 ? `Change ${i + 1} of ${n}` : `${n} change${n === 1 ? '' : 's'}`
+}
+
 export interface NavFile {
   key: string
   /** Lines of its changes, in order; empty for a file that has no line view (deleted, binary). */
@@ -94,4 +149,18 @@ export function nextTarget(files: NavFile[], current: NavTarget | null, dir: 1 |
   if (dir === 1) return all.find((t) => (cf < 0 ? false : cmp(t) > 0)) ?? all[0]!
   for (let i = all.length - 1; i >= 0; i--) if (cf >= 0 && cmp(all[i]!) < 0) return all[i]!
   return all[all.length - 1]!
+}
+
+/** The next (or previous) file to review after `current`, wrapping; the first (or last) when current isn't one of them. */
+export function nextFile(keys: string[], current: string | undefined, dir: 1 | -1): string | undefined {
+  if (!keys.length) return undefined
+  const i = current === undefined ? -1 : keys.indexOf(current)
+  if (i < 0) return dir === 1 ? keys[0] : keys[keys.length - 1]
+  return keys[(i + dir + keys.length) % keys.length]
+}
+
+/** "File 2 of 3", or "3 files to review" when the current file isn't one of them. */
+export function fileLabel(keys: string[], current: string | undefined): string {
+  const i = current === undefined ? -1 : keys.indexOf(current)
+  return i >= 0 ? `File ${i + 1} of ${keys.length}` : `${keys.length} file${keys.length === 1 ? '' : 's'} to review`
 }

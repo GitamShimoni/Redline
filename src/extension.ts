@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import { registerCommands } from './ui/commands'
-import { Decorator, Hovers, IndexContent, Lenses, StatusBar } from './ui/editorUi'
+import { Decorator, Hovers, IndexContent, Lenses, Pills, ReviewBar, StatusBar } from './ui/editorUi'
 import { ReviewStore } from './ui/store'
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
@@ -12,6 +12,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     store,
     new Decorator(store),
     new StatusBar(store),
+    new ReviewBar(store),
+    vscode.languages.registerInlayHintsProvider(files, new Pills(store)),
     vscode.languages.registerCodeLensProvider(files, new Lenses(store)),
     vscode.languages.registerHoverProvider(files, new Hovers(store)),
     vscode.workspace.registerTextDocumentContentProvider(IndexContent.scheme, new IndexContent(store)),
