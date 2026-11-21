@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review an AI agent's changes inline, Cursor-style: accept or reject each change. The git index is what you accepted.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,

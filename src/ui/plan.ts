@@ -45,27 +45,42 @@ export function anchorLine(h: Hunk, lineCount: number): number {
 const commandLink = (label: string, id: string, args: unknown[]) =>
   `[${label}](command:${id}?${encodeURIComponent(JSON.stringify(args))})`
 
-/** The hover card: the removed and added code as a diff block, with action links. */
+/**
+ * The hover card: plain-click Accept / Reject first (inlay-hint pills need Cmd+click; links in a
+ * hover don't), then what was removed as a diff block.
+ */
 export function hoverMarkdown(h: Hunk, uri: string): string {
-  const shown = h.oldLines.slice(0, HOVER_MAX_LINES)
-  const body = [
-    ...shown.map((l) => '- ' + stripEol(l)),
-    ...(h.oldLines.length > shown.length ? ['  … ' + (h.oldLines.length - shown.length) + ' more'] : []),
-    ...h.newLines.slice(0, HOVER_MAX_LINES).map((l) => '+ ' + stripEol(l)),
-  ]
-  const fence = body.some((l) => l.includes('```')) ? '~~~~' : '```'
   const removed = h.oldLines.length
-  const title = removed
-    ? `**${removed} line${removed === 1 ? '' : 's'} removed**` +
-      (h.newLines.length ? `, ${h.newLines.length} added` : '')
-    : `**${h.newLines.length} line${h.newLines.length === 1 ? '' : 's'} added**`
   const links = [
     commandLink('$(check) Accept', 'inlineReview.acceptHunk', [uri, h.id]),
     commandLink('$(close) Reject', 'inlineReview.rejectHunk', [uri, h.id]),
-    ...(removed ? [commandLink('$(chevron-down) Show inline', 'inlineReview.showInline', [uri, h.id])] : []),
-    commandLink('$(diff) Full diff', 'inlineReview.fullDiff', [uri]),
+    ...(removed && !isOneLineEdit(h)
+      ? [commandLink('$(chevron-down) Show removed', 'inlineReview.showInline', [uri, h.id])]
+      : []),
+    commandLink('$(diff) Diff', 'inlineReview.fullDiff', [uri]),
   ]
-  return [title, '', fence + 'diff', ...body, fence, '', links.join(' &nbsp;·&nbsp; ')].join('\n')
+  const added = h.newLines.length
+  const title =
+    (removed ? `${removed} line${removed === 1 ? '' : 's'} removed` : '') +
+    (removed && added ? ', ' : '') +
+    (added ? `${added} line${added === 1 ? '' : 's'} added` : '')
+  const out = [links.join(' &nbsp;&nbsp; '), '', '_' + title + '_']
+  if (removed) {
+    const shown = h.oldLines.slice(0, HOVER_MAX_LINES)
+    const body = [
+      ...shown.map((l) => '- ' + stripEol(l)),
+      ...(removed > shown.length ? ['  … ' + (removed - shown.length) + ' more'] : []),
+      ...h.newLines.slice(0, HOVER_MAX_LINES).map((l) => '+ ' + stripEol(l)),
+    ]
+    const fence = body.some((l) => l.includes('```')) ? '~~~~' : '```'
+    out.push('', fence + 'diff', ...body, fence)
+  }
+  return out.join('\n')
+}
+
+/** True when `line` is on one of the change's lines, or where its removed lines were. */
+export function hunkCovers(h: Hunk, line: number, lineCount: number): boolean {
+  return (line >= h.newStart && line < h.newStart + h.newLines.length) || anchorLine(h, lineCount) === line
 }
 
 export interface PillPart {

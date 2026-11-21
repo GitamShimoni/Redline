@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
-import { hoverMarkdown, nextTarget, planDecorations } from '../../src/ui/plan'
+import { hoverMarkdown, hunkCovers, nextTarget, planDecorations } from '../../src/ui/plan'
 
 const L = (...xs: string[]) => xs.map((x) => x + '\n').join('')
 
@@ -37,20 +37,34 @@ describe('planDecorations', () => {
 })
 
 describe('hoverMarkdown', () => {
-  it('shows a diff block and the four links', () => {
+  it('puts the links first, then the removed code as a diff', () => {
     const h = computeHunks(L('a', 'b', 'c'), L('a', 'B'))[0]!
     const md = hoverMarkdown(h, 'file:///x.ts')
+    expect(md.split('\n')[0]).toContain('command:inlineReview.acceptHunk?')
     expect(md).toContain('```diff\n- b\n- c\n+ B\n```')
-    expect(md).toContain('**2 lines removed**, 1 added')
+    expect(md).toContain('_2 lines removed, 1 line added_')
     for (const id of ['acceptHunk', 'rejectHunk', 'showInline', 'fullDiff'])
       expect(md).toContain('command:inlineReview.' + id + '?')
     expect(md).toContain(encodeURIComponent(JSON.stringify(['file:///x.ts', h.id])))
   })
+  it('has no code block for added-only changes', () => {
+    const md = hoverMarkdown(computeHunks(L('a'), L('a', 'n'))[0]!, 'u')
+    expect(md).not.toContain('```')
+    expect(md).not.toContain('showInline')
+    expect(md).toContain('_1 line added_')
+  })
   it('caps removed lines at 40', () => {
     const many = Array.from({ length: 50 }, (_, i) => 'l' + i)
-    const md = hoverMarkdown(computeHunks(L(...many), '')[0]!, 'u')
-    expect(md).toContain('… 10 more')
-    expect(md).not.toContain('Show inline](command:inlineReview.acceptHunk')
+    expect(hoverMarkdown(computeHunks(L(...many), '')[0]!, 'u')).toContain('… 10 more')
+  })
+})
+
+describe('hunkCovers', () => {
+  it('covers the new lines and the removal point', () => {
+    const [h] = computeHunks(L('a', 'b'), L('a', 'X', 'Y', 'b'))
+    expect([0, 1, 2, 3].map((l) => hunkCovers(h!, l, 5))).toEqual([false, true, true, false])
+    const [d] = computeHunks(L('a', 'b', 'c'), L('a', 'c'))
+    expect(hunkCovers(d!, 1, 3)).toBe(true)
   })
 })
 

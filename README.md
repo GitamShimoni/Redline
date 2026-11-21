@@ -19,7 +19,7 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
    - added lines in green, with the changed words brighter;
    - a one-line edit with its old version faded at the end: `⟵ was: …`;
    - a dashed red line where code was removed. Hover it to see the removed code; click **⌄ N removed** to see it as real red rows, or **Diff** for the full diff.
-4. Accept or reject each change with the floating **✓ Accept ⌥⌘Y │ ✕ Reject ⌥⌘N** pills at the end of the change. For a whole file, use the review bar at the bottom right (`↑ ↓ Change 2 of 5  ✕ Reject file  ✓ Accept file`); for everything, click `◆ N files to review`.
+4. Accept or reject each change: **hover** any changed line (or a pill) and click **Accept** / **Reject** in the card, **Cmd+click** the floating **✓ Accept │ ✕ Reject** pills at the end of the change (VS Code only runs inlay-hint pills on Cmd+click), or press ⌥⌘Y / ⌥⌘N. For a whole file, use the review bar at the bottom right (`↑ ↓ Change 2 of 5  ✕ Reject file  ✓ Accept file`); for everything, click `◆ N files to review`.
 
 | | Mac | Windows / Linux |
 |---|---|---|
@@ -37,7 +37,7 @@ Review after Claude's turn ends. If you reject while Claude is still editing, it
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.2.0.vsix      # VS Code
+code --install-extension inline-review-0.2.1.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.

@@ -1,6 +1,15 @@
 import * as vscode from 'vscode'
-import { isOneLineEdit } from '../core/hunks'
-import { anchorLine, fileLabel, hoverMarkdown, pillLine, pillParts, planDecorations, positionLabel } from './plan'
+import { isOneLineEdit, type Hunk } from '../core/hunks'
+import {
+  anchorLine,
+  fileLabel,
+  hoverMarkdown,
+  hunkCovers,
+  pillLine,
+  pillParts,
+  planDecorations,
+  positionLabel,
+} from './plan'
 import { config, type ReviewStore } from './store'
 
 const color = (id: string) => new vscode.ThemeColor(id)
@@ -149,7 +158,9 @@ export class Pills implements vscode.InlayHintsProvider {
       .map(({ h, line }) => {
         const parts = pillParts(h, uri, mac).map((p) => {
           const part = new vscode.InlayHintLabelPart(p.text)
-          if (p.tooltip) part.tooltip = p.tooltip
+          // The pill itself needs Cmd+click (VS Code's rule for inlay hints); its tooltip has plain-click buttons
+          if (p.command) part.tooltip = card(h, uri)
+          else if (p.tooltip) part.tooltip = p.tooltip
           if (p.command) part.command = { title: p.text.trim(), command: p.command, arguments: p.args }
           return part
         })
@@ -223,20 +234,23 @@ export class Hovers implements vscode.HoverProvider {
   constructor(private store: ReviewStore) {}
 
   provideHover(doc: vscode.TextDocument, pos: vscode.Position): vscode.Hover | undefined {
-    const rev = this.store.review(doc.uri)
-    const h = rev?.hunks.find((x) => x.oldLines.length > 0 && anchorLine(x, doc.lineCount) === pos.line)
-    if (!h) return undefined
-    const md = new vscode.MarkdownString(hoverMarkdown(h, doc.uri.toString()), true)
-    md.isTrusted = {
-      enabledCommands: [
-        'inlineReview.acceptHunk',
-        'inlineReview.rejectHunk',
-        'inlineReview.showInline',
-        'inlineReview.fullDiff',
-      ],
-    }
-    return new vscode.Hover(md)
+    const h = this.store.review(doc.uri)?.hunks.find((x) => hunkCovers(x, pos.line, doc.lineCount))
+    return h ? new vscode.Hover(card(h, doc.uri.toString())) : undefined
   }
+}
+
+const CARD_COMMANDS = [
+  'inlineReview.acceptHunk',
+  'inlineReview.rejectHunk',
+  'inlineReview.showInline',
+  'inlineReview.fullDiff',
+]
+
+/** The change's card with plain-click buttons: the hover on its lines and the tooltip of its pills. */
+function card(h: Hunk, uri: string): vscode.MarkdownString {
+  const md = new vscode.MarkdownString(hoverMarkdown(h, uri), true)
+  md.isTrusted = { enabledCommands: CARD_COMMANDS }
+  return md
 }
 
 /** ◆ 7 changes · 3 files, or ◇ Review off in a repo that isn't active. */
