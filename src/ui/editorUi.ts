@@ -1,15 +1,6 @@
 import * as vscode from 'vscode'
 import { isOneLineEdit, type Hunk } from '../core/hunks'
-import {
-  anchorLine,
-  fileLabel,
-  hoverMarkdown,
-  hunkCovers,
-  pillLine,
-  pillParts,
-  planDecorations,
-  positionLabel,
-} from './plan'
+import { anchorLine, fileLabel, hoverMarkdown, planDecorations, positionLabel } from './plan'
 import { config, type ReviewStore } from './store'
 
 const color = (id: string) => new vscode.ThemeColor(id)
@@ -101,7 +92,7 @@ export class Lenses implements vscode.CodeLensProvider {
   }
 
   provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
-    if (config().get<string>('buttons', 'floating') !== 'codelens') return []
+    if (!config().get<boolean>('codeLens', true)) return []
     const rev = this.store.review(doc.uri)
     if (!rev) return []
     const uri = doc.uri.toString()
@@ -131,43 +122,6 @@ export class Lenses implements vscode.CodeLensProvider {
         new vscode.CodeLens(range, { title: '$(diff) Diff', command: 'inlineReview.fullDiff', arguments: [uri] }),
       ]
     })
-  }
-}
-
-/**
- * Cursor-style floating buttons: clickable pills at the end of each change's last line.
- * Inlay hints are the only clickable element an extension can put inside the code.
- */
-export class Pills implements vscode.InlayHintsProvider {
-  private emitter = new vscode.EventEmitter<void>()
-  readonly onDidChangeInlayHints = this.emitter.event
-
-  constructor(private store: ReviewStore) {
-    store.onDidChange(() => this.emitter.fire())
-  }
-
-  provideInlayHints(doc: vscode.TextDocument, range: vscode.Range): vscode.InlayHint[] {
-    if (config().get<string>('buttons', 'floating') !== 'floating') return []
-    const rev = this.store.review(doc.uri)
-    if (!rev) return []
-    const uri = doc.uri.toString()
-    const mac = process.platform === 'darwin'
-    return rev.hunks
-      .map((h) => ({ h, line: pillLine(h, doc.lineCount) }))
-      .filter(({ line }) => line >= range.start.line && line <= range.end.line)
-      .map(({ h, line }) => {
-        const parts = pillParts(h, uri, mac).map((p) => {
-          const part = new vscode.InlayHintLabelPart(p.text)
-          // The pill itself needs Cmd+click (VS Code's rule for inlay hints); its tooltip has plain-click buttons
-          if (p.command) part.tooltip = card(h, uri)
-          else if (p.tooltip) part.tooltip = p.tooltip
-          if (p.command) part.command = { title: p.text.trim(), command: p.command, arguments: p.args }
-          return part
-        })
-        const hint = new vscode.InlayHint(doc.lineAt(line).range.end, parts)
-        hint.paddingLeft = true
-        return hint
-      })
   }
 }
 
@@ -215,8 +169,7 @@ export class ReviewBar implements vscode.Disposable {
     const keys = this.store.model.pendingFiles().map((f) => vscode.Uri.file(f.fsPath).toString())
     const ed = vscode.window.activeTextEditor
     const rev = ed && this.store.review(ed.document.uri)
-    const floating = config().get<string>('buttons', 'floating') === 'floating'
-    if (!floating || !keys.length) return show(false, 0, 7)
+    if (!config().get<boolean>('enabled', true) || !keys.length) return show(false, 0, 7)
     this.items[1]!.text = fileLabel(keys, ed?.document.uri.toString())
     show(true, 0, 2)
     if (!ed || !rev?.hunks.length) return show(false, 3, 7)
@@ -234,7 +187,10 @@ export class Hovers implements vscode.HoverProvider {
   constructor(private store: ReviewStore) {}
 
   provideHover(doc: vscode.TextDocument, pos: vscode.Position): vscode.Hover | undefined {
-    const h = this.store.review(doc.uri)?.hunks.find((x) => hunkCovers(x, pos.line, doc.lineCount))
+    // Only where code was removed: the card shows what the seam stands for
+    const h = this.store
+      .review(doc.uri)
+      ?.hunks.find((x) => x.oldLines.length > 0 && anchorLine(x, doc.lineCount) === pos.line)
     return h ? new vscode.Hover(card(h, doc.uri.toString())) : undefined
   }
 }
@@ -246,7 +202,7 @@ const CARD_COMMANDS = [
   'inlineReview.fullDiff',
 ]
 
-/** The change's card with plain-click buttons: the hover on its lines and the tooltip of its pills. */
+/** The hover card for a change with removed code: buttons, then the removed lines. */
 function card(h: Hunk, uri: string): vscode.MarkdownString {
   const md = new vscode.MarkdownString(hoverMarkdown(h, uri), true)
   md.isTrusted = { enabledCommands: CARD_COMMANDS }

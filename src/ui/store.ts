@@ -69,6 +69,9 @@ export class ReviewStore implements vscode.Disposable {
         this.reviews.delete(d.uri.toString())
         this.fire()
       }),
+      vscode.window.onDidChangeWindowState((w) => {
+        if (w.focused) for (const r of this.model.roots()) this.scheduleRepo(r)
+      }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('inlineReview')) void this.refreshAll()
       }),

@@ -20,6 +20,8 @@ interface Repo {
   git: Git
   active: boolean
   pending: PendingFile[]
+  /** Bumped by every refresh: only the newest refresh may write its answer. */
+  generation: number
 }
 
 /**
@@ -46,7 +48,7 @@ export class ReviewModel {
   async addRepo(root: string, gitPath = 'git'): Promise<void> {
     if (this.repos.has(root)) return
     const git = new Git(root, gitPath)
-    this.repos.set(root, { git, active: false, pending: [] })
+    this.repos.set(root, { git, active: false, pending: [], generation: 0 })
     await this.refreshRepo(root)
   }
 
@@ -70,8 +72,13 @@ export class ReviewModel {
   async refreshRepo(root: string): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
-    repo.active = await repo.git.isActive()
-    repo.pending = repo.active ? await repo.git.pending() : []
+    const gen = ++repo.generation
+    const active = await repo.git.isActive()
+    const pending = active ? await repo.git.pending() : []
+    // Refreshes overlap while files change quickly; an older answer must not overwrite a newer one
+    if (gen !== repo.generation) return
+    repo.active = active
+    repo.pending = pending
     this.dropIndex(root)
   }
 

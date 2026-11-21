@@ -142,8 +142,8 @@ extension.ts            activate(): wires everything, registers commands, owns d
   1. *The seam:* a thin dashed red line at the exact spot the code was removed (a top border on the next line), plus a red mark in the gutter and the scrollbar. You always see *that* something was removed, and where.
   2. *The hover card:* hovering the seam or the lens shows the removed code syntax-highlighted as a `diff` block (red `−` lines), with **Accept · Reject · Show inline · Full diff** links. You see *what* was removed without leaving the code.
   3. *Show inline* (`⌄ 3 removed` on the lens): opens VS Code's own quick-diff peek at that change. The removed lines appear as **real red rows** inside the editor, and Esc closes it. This uses the built-in `editor.action.dirtydiff.next` with the cursor placed just above the hunk. Its baseline is the index, the same as ours.
-- **Buttons (revised 2026-11-21, after first use):** by default, clickable *floating pills* at the end of each change's last line: `✓ Accept ⌥⌘Y │ ✕ Reject ⌥⌘N │ ⌄ N removed`. These are inlay hints, the only clickable element an extension can put inside the code; VS Code has no API for true floating overlays, and it runs inlay-hint commands only on **Cmd+click**. So plain-click buttons live in the hover card, shown when hovering any changed line or a pill (links first, then the removed code). A *review bar* in the status bar (right side) shows `↑ ↓ Change 2 of 5  ✕ Reject file  ✓ Accept file` while the file has changes. The CodeLens row below is the `codelens` option.
-- **Lenses** (option) appear only on changes, never on clean files. Labels are short: `✓ Accept` `✗ Reject` `⌄ N removed` (only when lines were removed) `⧉ Diff`.
+- **Buttons (decided after trying alternatives, 2026-11-21):** the CodeLens row above each change. Floating inlay-hint pills were tried and dropped: VS Code runs inlay-hint commands only on Cmd+click. The *review bar* in the status bar (right side) shows `‹ File 2 of 3 ›  ↑ Change 2 of 5 ↓  ✕ Reject file  ✓ Accept file` while anything is pending.
+- **Lenses** appear only on changes, never on clean files. Labels are short: `✓ Accept` `✗ Reject` `⌄ N removed` (only when lines were removed) `⧉ Diff`.
 - **Colors** are contributed theme colors (`inlineReview.addedLineBackground`, `…addedWordBackground`, `…removedSeam`, `…ghostText`) defaulting to the theme's `diffEditor.*` colors, so they fit any theme in VS Code or Cursor.
 
 ### 6.2 File and workspace level
@@ -174,7 +174,7 @@ All keys are active only when `inlineReview.hasPending` is set (a context key).
 
 - Per repo: **Start review here** / **Stop review here** (see §3). Inactive repos get no git calls beyond discovery.
 - Global kill switch: the `inlineReview.enabled` setting (default on). When off, nothing is drawn in any repo and no git calls run.
-- Fine-grained settings: `inlineReview.ghostText` (on), `inlineReview.buttons` (`floating` | `codelens` | `off`, default `floating`; see §6.1), `inlineReview.maxFileSizeKB` (1024).
+- Fine-grained settings: `inlineReview.ghostText` (on), `inlineReview.codeLens` (on), `inlineReview.autoAdvance` (on), `inlineReview.maxFileSizeKB` (1024).
 
 ### 6.6 Indicator in Claude Code / Claude Desktop **(decided: added 2026-11-21)**
 

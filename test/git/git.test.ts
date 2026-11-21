@@ -65,6 +65,15 @@ describe('Git', () => {
     expect((await new Git(r.root).readIndex('c.txt'))!.conflict).toBe(true)
   })
 
+  it('pending skips nested repositories and lists only real files', async () => {
+    const r = makeRepo({ 'a.txt': 'a\n' })
+    r.write('nested/x.txt', 'x\n')
+    r.git('-C', 'nested', 'init', '-q')
+    r.write('tmp/msg.txt', 'm\n')
+    const p = await new Git(r.root).pending()
+    expect(p.map((f) => f.rel)).toEqual(['tmp/msg.txt'])
+  })
+
   it('two concurrent writeIndex calls both land', async () => {
     const r = makeRepo({ 'a.txt': 'a\n', 'b.txt': 'b\n' })
     const g = new Git(r.root)

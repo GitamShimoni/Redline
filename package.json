@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review an AI agent's changes inline, Cursor-style: accept or reject each change. The git index is what you accepted.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -33,20 +33,10 @@
           "default": true,
           "description": "Show the old version of a one-line edit as faded text after the line."
         },
-        "inlineReview.buttons": {
-          "type": "string",
-          "enum": [
-            "floating",
-            "codelens",
-            "off"
-          ],
-          "enumDescriptions": [
-            "Accept / Reject pills at the end of each change, plus a review bar in the status bar (Cursor-style)",
-            "Accept / Reject links above each change",
-            "No buttons: use the keys, the hover card, or the review list"
-          ],
-          "default": "floating",
-          "description": "How the Accept / Reject buttons are shown."
+        "inlineReview.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Accept / Reject buttons above each change."
         },
         "inlineReview.maxFileSizeKB": {
           "type": "number",

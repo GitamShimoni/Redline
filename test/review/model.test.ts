@@ -58,6 +58,20 @@ describe('ReviewModel', () => {
     expect((await m.review(path.join(r.root, 'a.txt'), 'z\n', MB))!.status).toBe('clean')
   })
 
+  it('an older refresh never overwrites a newer one', async () => {
+    const r = makeRepo({ 'a.txt': 'a\n' })
+    const m = new ReviewModel()
+    await m.addRepo(r.root)
+    await m.start(r.root)
+    r.write('tmp.txt', 't\n')
+    const older = m.refreshRepo(r.root)
+    const fs = await import('node:fs')
+    fs.rmSync(path.join(r.root, 'tmp.txt'))
+    const newer = m.refreshRepo(r.root)
+    await Promise.all([newer, older])
+    expect(m.pendingFiles()).toEqual([])
+  })
+
   it('new files are one added change; big files are file-level only', async () => {
     const r = makeRepo({ 'a.txt': 'a\n' })
     const m = new ReviewModel()

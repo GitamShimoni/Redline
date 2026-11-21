@@ -65,6 +65,14 @@ function isBinary(buf: Buffer): boolean {
   }
 }
 
+async function isFile(p: string): Promise<boolean> {
+  try {
+    return (await fs.stat(p)).isFile()
+  } catch {
+    return false
+  }
+}
+
 /** Git commands for one repository, with no ordering of their own. */
 export class GitRaw {
   constructor(
@@ -161,7 +169,11 @@ export class GitRaw {
         binary,
       })
     }
-    for (const rel of splitZ(untracked)) out.set(rel, { rel, status: 'added', added: 0, removed: 0, binary: false })
+    for (const rel of splitZ(untracked)) {
+      // A nested repository is listed as "dir/"; a file can vanish between the listing and now
+      if (rel.endsWith('/') || !(await isFile(path.join(this.root, rel)))) continue
+      out.set(rel, { rel, status: 'added', added: 0, removed: 0, binary: false })
+    }
     for (const rel of conflicts) out.set(rel, { rel, status: 'conflict', added: 0, removed: 0, binary: false })
     return [...out.values()].sort((x, y) => (x.rel < y.rel ? -1 : x.rel > y.rel ? 1 : 0))
   }

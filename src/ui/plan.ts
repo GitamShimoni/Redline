@@ -46,8 +46,7 @@ const commandLink = (label: string, id: string, args: unknown[]) =>
   `[${label}](command:${id}?${encodeURIComponent(JSON.stringify(args))})`
 
 /**
- * The hover card: plain-click Accept / Reject first (inlay-hint pills need Cmd+click; links in a
- * hover don't), then what was removed as a diff block.
+ * The hover card: Accept / Reject first, then what was removed as a diff block.
  */
 export function hoverMarkdown(h: Hunk, uri: string): string {
   const removed = h.oldLines.length
@@ -76,56 +75,6 @@ export function hoverMarkdown(h: Hunk, uri: string): string {
     out.push('', fence + 'diff', ...body, fence)
   }
   return out.join('\n')
-}
-
-/** True when `line` is on one of the change's lines, or where its removed lines were. */
-export function hunkCovers(h: Hunk, line: number, lineCount: number): boolean {
-  return (line >= h.newStart && line < h.newStart + h.newLines.length) || anchorLine(h, lineCount) === line
-}
-
-export interface PillPart {
-  text: string
-  tooltip?: string
-  command?: string
-  args?: unknown[]
-}
-
-/** The line a change's floating pills sit at the end of: its last new line, or the line where code was removed. */
-export function pillLine(h: Hunk, lineCount: number): number {
-  return h.newLines.length ? h.newStart + h.newLines.length - 1 : anchorLine(h, lineCount)
-}
-
-/** The floating Accept / Reject pills for one change, Cursor-style, with the key in each label. */
-export function pillParts(h: Hunk, uri: string, mac: boolean): PillPart[] {
-  const accept = mac ? '⌥⌘Y' : 'Ctrl+Alt+Y'
-  const reject = mac ? '⌥⌘N' : 'Ctrl+Alt+N'
-  const removed = h.oldLines.length > 0 && !isOneLineEdit(h)
-  return [
-    {
-      text: ' ✓ Accept ' + accept + ' ',
-      tooltip: 'Accept this change (stage it)',
-      command: 'inlineReview.acceptHunk',
-      args: [uri, h.id],
-    },
-    { text: ' │ ' },
-    {
-      text: ' ✕ Reject ' + reject + ' ',
-      tooltip: 'Reject this change (Cmd+Z undoes)',
-      command: 'inlineReview.rejectHunk',
-      args: [uri, h.id],
-    },
-    ...(removed
-      ? [
-          { text: ' │ ' },
-          {
-            text: ' ⌄ ' + h.oldLines.length + ' removed ',
-            tooltip: 'Show the removed lines inline',
-            command: 'inlineReview.showInline',
-            args: [uri, h.id],
-          },
-        ]
-      : []),
-  ]
 }
 
 /** "Change 2 of 5" for the change at the cursor, or "5 changes" when the cursor isn't in one. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
-import { hoverMarkdown, hunkCovers, nextTarget, planDecorations } from '../../src/ui/plan'
+import { hoverMarkdown, nextTarget, planDecorations } from '../../src/ui/plan'
 
 const L = (...xs: string[]) => xs.map((x) => x + '\n').join('')
 
@@ -59,15 +59,6 @@ describe('hoverMarkdown', () => {
   })
 })
 
-describe('hunkCovers', () => {
-  it('covers the new lines and the removal point', () => {
-    const [h] = computeHunks(L('a', 'b'), L('a', 'X', 'Y', 'b'))
-    expect([0, 1, 2, 3].map((l) => hunkCovers(h!, l, 5))).toEqual([false, true, true, false])
-    const [d] = computeHunks(L('a', 'b', 'c'), L('a', 'c'))
-    expect(hunkCovers(d!, 1, 3)).toBe(true)
-  })
-})
-
 describe('nextTarget', () => {
   const files = [
     { key: 'a', lines: [3, 9] },
@@ -90,29 +81,10 @@ describe('nextTarget', () => {
   })
 })
 
-import { pillLine, pillParts, positionLabel } from '../../src/ui/plan'
+import { positionLabel } from '../../src/ui/plan'
 
-describe('floating pills', () => {
-  it('sit at the end of the last new line, or at the removal point', () => {
-    const [h] = computeHunks(L('a', 'b'), L('a', 'X', 'Y', 'b'))
-    expect(pillLine(h!, 5)).toBe(2)
-    const [d] = computeHunks(L('a', 'b', 'c'), L('a', 'c'))
-    expect(pillLine(d!, 3)).toBe(1)
-  })
-  it('have Accept and Reject with keys, and a removed pill only for removals', () => {
-    const [h] = computeHunks(L('a', 'b', 'c'), L('a', 'X'))
-    const parts = pillParts(h!, 'u', true)
-    expect(parts.filter((p) => p.command).map((p) => [p.command, p.text.trim()])).toEqual([
-      ['inlineReview.acceptHunk', '✓ Accept ⌥⌘Y'],
-      ['inlineReview.rejectHunk', '✕ Reject ⌥⌘N'],
-      ['inlineReview.showInline', '⌄ 2 removed'],
-    ])
-    expect(parts[0]!.args).toEqual(['u', h!.id])
-    const [one] = computeHunks(L('a'), L('b'))
-    expect(pillParts(one!, 'u', false).filter((p) => p.command)).toHaveLength(2)
-    expect(pillParts(one!, 'u', false)[0]!.text).toContain('Ctrl+Alt+Y')
-  })
-  it('label the change at the cursor', () => {
+describe('positionLabel', () => {
+  it('labels the change at the cursor', () => {
     const hs = computeHunks(L('a', 'b', 'c', 'd'), L('A', 'b', 'c', 'D'))
     expect(positionLabel(hs, 3, 5)).toBe('Change 2 of 2')
     expect(positionLabel(hs, 1, 5)).toBe('2 changes')

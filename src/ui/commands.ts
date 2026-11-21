@@ -103,20 +103,45 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   /** Opens a pending file at its first change (a deleted file shows its accepted version). */
-  const openAtFirstChange = async (key: string) => {
+  const openAtFirstChange = async (key: string): Promise<boolean> => {
     const uri = vscode.Uri.parse(key)
     const f = model.pendingFiles().find((p) => vscode.Uri.file(p.fsPath).toString() === key)
-    if (f?.status === 'deleted') return fullDiff(uri)
-    const doc = await vscode.workspace.openTextDocument(uri)
+    if (f?.status === 'deleted') {
+      await fullDiff(uri)
+      return true
+    }
+    let doc: vscode.TextDocument
+    try {
+      doc = await vscode.workspace.openTextDocument(uri)
+    } catch (err) {
+      // Gone since the list was read (a temp file): refresh so it drops out, and say so
+      log.appendLine('Could not open ' + uri.fsPath + ': ' + String(err))
+      if (f) await store.refreshRepo(f.root)
+      return false
+    }
     const ed = await vscode.window.showTextDocument(doc, { preview: false })
     await store.refreshDoc(doc)
     const first = store.review(uri)?.hunks[0]
     reveal(ed, first ? anchorLine(first, doc.lineCount) : 0)
+    return true
+  }
+
+  /** Re-reads every active repository, so lists and buttons never act on a stale picture. */
+  const fresh = async () => {
+    for (const r of model.roots().filter((x) => model.isActive(x))) await store.refreshRepo(r)
   }
 
   const goFile = async (dir: 1 | -1) => {
-    const key = nextFile(pendingKeys(), vscode.window.activeTextEditor?.document.uri.toString(), dir)
-    if (key) await openAtFirstChange(key)
+    await fresh()
+    // Try each file at most once: one that can't be opened is skipped, never retried in a loop
+    let from = vscode.window.activeTextEditor?.document.uri.toString()
+    for (let tries = pendingKeys().length; tries > 0; tries--) {
+      const key = nextFile(pendingKeys(), from, dir)
+      if (!key) break
+      if (await openAtFirstChange(key)) return
+      from = key
+    }
+    if (!pendingKeys().length) vscode.window.setStatusBarMessage('$(check) Nothing left to review', 3000)
   }
 
   /**
@@ -139,8 +164,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (!left.size) return void vscode.window.setStatusBarMessage('$(check) All changes reviewed', 3000)
     const i = keysBefore.indexOf(key)
     const order = i >= 0 ? [...keysBefore.slice(i + 1), ...keysBefore.slice(0, i)] : keysBefore
-    const target = order.find((k) => left.has(k)) ?? [...left][0]!
-    await openAtFirstChange(target)
+    for (const k of [...order.filter((x) => left.has(x)), ...left]) if (await openAtFirstChange(k)) return
   }
 
   /** Runs a file action from the editor, then moves on to the next file when this one is done. */
@@ -227,6 +251,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   const go = async (dir: 1 | -1) => {
+    await fresh()
     const files = await navFiles()
     const ed = vscode.window.activeTextEditor
     const t = nextTarget(files, ed ? { key: ed.document.uri.toString(), line: ed.selection.active.line } : null, dir)
@@ -242,6 +267,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   const showList = async () => {
+    await fresh()
     type Item = vscode.QuickPickItem & { file?: RepoFile; action?: 'acceptAll' | 'rejectAll' }
     const btn = (icon: string, tooltip: string) => ({ iconPath: new vscode.ThemeIcon(icon), tooltip })
     const accept = btn('check', 'Accept file')
