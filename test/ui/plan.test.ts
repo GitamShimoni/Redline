@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
-import { hoverMarkdown, nextTarget, planDecorations } from '../../src/ui/plan'
+import { hoverMarkdown, hunkCovers, nextTarget, planDecorations } from '../../src/ui/plan'
 
 const L = (...xs: string[]) => xs.map((x) => x + '\n').join('')
 
@@ -37,25 +37,35 @@ describe('planDecorations', () => {
 })
 
 describe('hoverMarkdown', () => {
-  it('puts the links first, then the removed code as a diff', () => {
+  it('shows the label, the buttons, then the removed code', () => {
     const h = computeHunks(L('a', 'b', 'c'), L('a', 'B'))[0]!
-    const md = hoverMarkdown(h, 'file:///x.ts')
-    expect(md.split('\n')[0]).toContain('command:inlineReview.acceptHunk?')
+    const md = hoverMarkdown(h, 'file:///x.ts', { label: '🟦 be-x' })
+    expect(md.split('\n')[0]).toBe('**🟦 be-x** · _2 lines removed, 1 line added_')
     expect(md).toContain('```diff\n- b\n- c\n+ B\n```')
-    expect(md).toContain('_2 lines removed, 1 line added_')
-    for (const id of ['acceptHunk', 'rejectHunk', 'showInline', 'fullDiff'])
+    for (const id of ['acceptHunk', 'rejectHunk', 'ask', 'showInline', 'fullDiff'])
       expect(md).toContain('command:inlineReview.' + id + '?')
     expect(md).toContain(encodeURIComponent(JSON.stringify(['file:///x.ts', h.id])))
   })
-  it('has no code block for added-only changes', () => {
-    const md = hoverMarkdown(computeHunks(L('a'), L('a', 'n'))[0]!, 'u')
+  it("shows the request and Claude's reasoning, escaped", () => {
+    const h = computeHunks(L('a'), L('a', 'n'))[0]!
+    const md = hoverMarkdown(h, 'u', {
+      why: { prompt: 'add the [kling] provider', reasoning: 'Registering   it\nnow' },
+    })
+    expect(md).toContain('**You asked:** "add the \\[kling\\] provider"')
+    expect(md).toContain('**Claude:** "Registering it now"')
     expect(md).not.toContain('```')
-    expect(md).not.toContain('showInline')
-    expect(md).toContain('_1 line added_')
+    expect(hoverMarkdown(h, 'u', { why: null })).toContain('changed outside Claude')
   })
   it('caps removed lines at 40', () => {
     const many = Array.from({ length: 50 }, (_, i) => 'l' + i)
     expect(hoverMarkdown(computeHunks(L(...many), '')[0]!, 'u')).toContain('… 10 more')
+  })
+})
+
+describe('hunkCovers', () => {
+  it('covers the new lines and the removal point', () => {
+    const [h] = computeHunks(L('a', 'b'), L('a', 'X', 'Y', 'b'))
+    expect([0, 1, 2, 3].map((l) => hunkCovers(h!, l, 5))).toEqual([false, true, true, false])
   })
 })
 

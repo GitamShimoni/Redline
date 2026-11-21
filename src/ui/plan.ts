@@ -45,25 +45,49 @@ export function anchorLine(h: Hunk, lineCount: number): number {
 const commandLink = (label: string, id: string, args: unknown[]) =>
   `[${label}](command:${id}?${encodeURIComponent(JSON.stringify(args))})`
 
+export interface WhyInfo {
+  prompt?: string
+  reasoning?: string
+  via?: string
+  command?: string
+}
+
+const quote = (s: string, max: number) => {
+  const t = s.replace(/\s+/g, ' ').trim()
+  return t.length <= max ? t : t.slice(0, max - 1) + '…'
+}
+
+/** Markdown-safe text: no links, no HTML, no fences from Claude's words. */
+const safe = (s: string) => s.replace(/[\\`*_[\]<>#|]/g, (c) => '\\' + c)
+
 /**
- * The hover card: Accept / Reject first, then what was removed as a diff block.
+ * The hover card on a change: worktree label, why it exists, the buttons, then any removed
+ * lines as a diff block.
  */
-export function hoverMarkdown(h: Hunk, uri: string): string {
+export function hoverMarkdown(h: Hunk, uri: string, opts: { label?: string; why?: WhyInfo | null } = {}): string {
   const removed = h.oldLines.length
-  const links = [
-    commandLink('$(check) Accept', 'inlineReview.acceptHunk', [uri, h.id]),
-    commandLink('$(close) Reject', 'inlineReview.rejectHunk', [uri, h.id]),
-    ...(removed && !isOneLineEdit(h)
-      ? [commandLink('$(chevron-down) Show removed', 'inlineReview.showInline', [uri, h.id])]
-      : []),
-    commandLink('$(diff) Diff', 'inlineReview.fullDiff', [uri]),
-  ]
   const added = h.newLines.length
-  const title =
+  const size =
     (removed ? `${removed} line${removed === 1 ? '' : 's'} removed` : '') +
     (removed && added ? ', ' : '') +
     (added ? `${added} line${added === 1 ? '' : 's'} added` : '')
-  const out = [links.join(' &nbsp;&nbsp; '), '', '_' + title + '_']
+  const out = [(opts.label ? `**${safe(opts.label)}** · ` : '') + '_' + size + '_']
+  const why = opts.why
+  if (why === null) out.push('', '_No record: changed outside Claude._')
+  else if (why) {
+    if (why.prompt) out.push('', `**You asked:** "${safe(quote(why.prompt, 300))}"`)
+    if (why.reasoning) out.push('', `**Claude:** "${safe(quote(why.reasoning, 500))}"`)
+    if (why.via === 'shell' && why.command)
+      out.push('', `**Via shell:** \`${quote(why.command, 120).replace(/`/g, "'")}\``)
+  }
+  const links = [
+    commandLink('✅ Accept', 'inlineReview.acceptHunk', [uri, h.id]),
+    commandLink('❌ Reject', 'inlineReview.rejectHunk', [uri, h.id]),
+    commandLink('💬 Ask', 'inlineReview.ask', [uri, h.id]),
+    ...(removed && !isOneLineEdit(h) ? [commandLink('⌄ Show removed', 'inlineReview.showInline', [uri, h.id])] : []),
+    commandLink('⧉ Diff', 'inlineReview.fullDiff', [uri]),
+  ]
+  out.push('', links.join(' &nbsp;&nbsp; '))
   if (removed) {
     const shown = h.oldLines.slice(0, HOVER_MAX_LINES)
     const body = [
@@ -75,6 +99,16 @@ export function hoverMarkdown(h: Hunk, uri: string): string {
     out.push('', fence + 'diff', ...body, fence)
   }
   return out.join('\n')
+}
+
+/** True when `line` is on one of the change's lines, or where its removed lines were. */
+export function hunkCovers(h: Hunk, line: number, lineCount: number): boolean {
+  return (line >= h.newStart && line < h.newStart + h.newLines.length) || anchorLine(h, lineCount) === line
+}
+
+/** "🟦 be-kling4" for a worktree. */
+export function worktreeLabel(emoji: string, name: string): string {
+  return emoji + ' ' + name
 }
 
 /** "Change 2 of 5" for the change at the cursor, or "5 changes" when the cursor isn't in one. */

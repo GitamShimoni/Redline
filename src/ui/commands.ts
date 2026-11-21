@@ -6,6 +6,9 @@ import type { Doc, Outcome } from '../review/types'
 import { IndexContent } from './editorUi'
 import { anchorLine, nextFile, nextTarget, type NavFile } from './plan'
 import { config, type ReviewStore } from './store'
+import { stripEol } from '../core/text'
+import { upsertWorktree } from '../../claude-plugin/hooks/lib/registry.js'
+import { appendInbox, bumpStat, updateRegistry, type StatKey } from '../review/files'
 
 /** The Doc the actions use, over a VS Code document: edits go through WorkspaceEdit, so Cmd+Z undoes them. */
 export function vscodeDoc(doc: vscode.TextDocument): Doc {
@@ -175,12 +178,26 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (uri) await advance(uri, before)
   }
 
+  /** Counters, and for a reject a note so Claude doesn't redo it (delivered with the next prompt). */
+  const recordOutcome = async (root: string, key: StatKey, note?: string) => {
+    try {
+      const dir = await model.git(root)?.irDir()
+      if (!dir) return
+      await bumpStat(dir, key)
+      if (note) await appendInbox(dir, { kind: 'note', text: note })
+    } catch (err) {
+      log.appendLine('Recording the outcome: ' + String(err))
+    }
+  }
+
   const doAcceptFile = async (arg: unknown) => {
     const f = await fileArgs(arg)
     if (!f) return
     const doc = openDocFor(f.uri)
     const git = model.git(f.root)!
-    report(await acceptFile(git, f.rel, doc ? doc.getText() : undefined))
+    const out = await acceptFile(git, f.rel, doc ? doc.getText() : undefined)
+    report(out)
+    if (out.ok) await recordOutcome(f.root, 'accepted')
     await refreshAfter(f.root)
   }
 
@@ -203,6 +220,9 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       edit.deleteFile(f.uri, { ignoreIfNotExists: true })
       await vscode.workspace.applyEdit(edit)
     } else report(out)
+    // Only after the delete was confirmed: a cancelled reject must not tell Claude it was rejected
+    if (out.ok)
+      await recordOutcome(f.root, 'rejected', `the whole of \`${f.rel}\` (it was reset to the accepted version)`)
     await refreshAfter(f.root)
   }
 
@@ -223,6 +243,8 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       if (go !== 'Start review') return
     }
     await model.start(root)
+    await updateRegistry((r) => upsertWorktree(r, { path: root, name: root.split(/[\\/]/).pop() }))
+    await store.refreshShared()
     await store.refreshRepo(root)
     vscode.window.setStatusBarMessage('$(check) Inline Review is on in ' + name, 3000)
   }
@@ -405,6 +427,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (!t) return
     const before = pendingKeys()
     const out = await acceptHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
+    if (out.ok) await recordOutcome(t.rev.root, 'accepted')
     report(out)
     await refreshAfter(t.rev.root)
     if (out.ok) await advance(t.doc.uri, before)
@@ -416,7 +439,16 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (t.rev.status === 'added' && t.rev.hunks.length === 1)
       return withAdvance(t.doc.uri, () => doRejectFile(t.doc.uri))
     const before = pendingKeys()
+    const first = stripEol(t.hunk.newLines[0] ?? t.hunk.oldLines[0] ?? '')
+      .trim()
+      .slice(0, 80)
     const out = await rejectHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
+    if (out.ok)
+      await recordOutcome(
+        t.rev.root,
+        'rejected',
+        `\`${t.rev.rel}\` line ${t.hunk.newStart + 1} (${first || 'a removal'})`,
+      )
     report(out)
     await refreshAfter(t.rev.root)
     if (out.ok) await advance(t.doc.uri, before)

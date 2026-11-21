@@ -1,5 +1,17 @@
 import * as vscode from 'vscode'
+import * as path from 'node:path'
+import { assignColor, paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
+import { LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
 import { GitRaw } from '../git/git'
+import {
+  readRegistry,
+  readSessions,
+  readUsage,
+  userPath,
+  type Registry,
+  type RegistryEntry,
+  type SessionBeat,
+} from '../review/files'
 import { ReviewModel, type FileReview } from '../review/model'
 
 const DOC_DEBOUNCE_MS = 150
@@ -31,8 +43,63 @@ export class ReviewStore implements vscode.Disposable {
   private emitter = new vscode.EventEmitter<void>()
   readonly onDidChange = this.emitter.event
   private gitPath = 'git'
+  registry: Registry = { worktrees: [] }
+  sessions: SessionBeat[] = []
+  usage: Array<Record<string, number | string | null>> = []
+  private sharedEmitter = new vscode.EventEmitter<void>()
+  /** Fires when the registry, sessions or usage files change (the mod writes them). */
+  readonly onDidChangeShared = this.sharedEmitter.event
 
-  constructor(private log: vscode.OutputChannel) {}
+  constructor(readonly log: vscode.OutputChannel) {}
+
+  entry(root: string): RegistryEntry | undefined {
+    return this.registry.worktrees.find((w) => w.path === root)
+  }
+
+  colorOf(root: string): string {
+    return this.entry(root)?.color ?? assignColor(root, [])
+  }
+
+  /** "🟦 be-kling4" */
+  labelOf(root: string): string {
+    const e = this.entry(root)
+    return paletteEntry(this.colorOf(root)).emoji + ' ' + (e?.name ?? path.basename(root))
+  }
+
+  /** The session working in this worktree with a recent heartbeat, if any. */
+  liveSession(root: string): SessionBeat | undefined {
+    const now = Date.now()
+    return this.sessions
+      .filter((b) => now - b.ts < LIVE_SESSION_MS && (b.worktrees ?? []).includes(root))
+      .sort((a, b) => b.ts - a.ts)[0]
+  }
+
+  /** The newest session known for this worktree, live or not (for --resume). */
+  lastSession(root: string): SessionBeat | undefined {
+    const bySession = this.entry(root)?.sessionId
+    return this.sessions
+      .filter((b) => (b.worktrees ?? []).includes(root) || b.sessionId === bySession)
+      .sort((a, b) => b.ts - a.ts)[0]
+  }
+
+  /** Context-window % of the session working in this worktree. */
+  contextPct(root: string): number | null {
+    const s = this.lastSession(root)
+    const u = s && this.usage.find((x) => x.sessionId === s.sessionId)
+    return u && typeof u.contextPct === 'number' ? u.contextPct : null
+  }
+
+  async refreshShared(): Promise<void> {
+    const before = JSON.stringify(this.registry)
+    try {
+      ;[this.registry, this.sessions, this.usage] = await Promise.all([readRegistry(), readSessions(), readUsage()])
+    } catch (err) {
+      this.log.appendLine('Reading shared files: ' + String(err))
+    }
+    this.sharedEmitter.fire()
+    // Usage and heartbeats change constantly; only a registry change (colors, names) redraws the code
+    if (JSON.stringify(this.registry) !== before) this.fire()
+  }
 
   async init(): Promise<void> {
     const api = await this.gitApi()
@@ -53,6 +120,26 @@ export class ReviewStore implements vscode.Disposable {
       if (root && !this.model.roots().includes(root)) await this.model.addRepo(root, this.gitPath)
     }
     if (!this.model.roots().length) this.log.appendLine('No git repository in this workspace: Inline Review stays off.')
+    // The mod's files (registry, sessions, usage) live outside the workspace
+    const shared = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(userPath()), '**/*'),
+    )
+    let sharedTimer: NodeJS.Timeout | undefined
+    const onShared = () => {
+      clearTimeout(sharedTimer)
+      sharedTimer = setTimeout(() => void this.refreshShared(), 200)
+    }
+    const poll = setInterval(() => void this.refreshShared(), 30_000)
+    this.disposables.push(
+      shared,
+      shared.onDidCreate(onShared),
+      shared.onDidChange(onShared),
+      shared.onDidDelete(onShared),
+      {
+        dispose: () => clearInterval(poll),
+      },
+    )
+    await this.refreshShared()
     const watcher = vscode.workspace.createFileSystemWatcher('**/*')
     const onFs = (uri: vscode.Uri) => {
       const at = this.model.locate(uri.fsPath)
@@ -70,7 +157,9 @@ export class ReviewStore implements vscode.Disposable {
         this.fire()
       }),
       vscode.window.onDidChangeWindowState((w) => {
-        if (w.focused) for (const r of this.model.roots()) this.scheduleRepo(r)
+        if (!w.focused) return
+        for (const r of this.model.roots()) this.scheduleRepo(r)
+        void this.refreshShared()
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('inlineReview')) void this.refreshAll()
@@ -176,5 +265,6 @@ export class ReviewStore implements vscode.Disposable {
     for (const t of this.timers.values()) clearTimeout(t)
     for (const d of this.disposables) d.dispose()
     this.emitter.dispose()
+    this.sharedEmitter.dispose()
   }
 }

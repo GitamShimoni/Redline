@@ -13,8 +13,22 @@ const ctx = await esbuild.context({
   minify: !watch,
   logLevel: 'info',
 })
-if (watch) await ctx.watch()
-else {
+// The status-line script, self-contained, copied to ~/.claude/inline-review/ by "Set up usage tracking"
+const snapshot = await esbuild.context({
+  entryPoints: ['claude-plugin/statusline/snapshot.mjs'],
+  bundle: true,
+  outfile: 'dist/snapshot.mjs',
+  platform: 'node',
+  format: 'esm',
+  target: 'node18',
+  logLevel: 'info',
+})
+if (watch) {
+  await ctx.watch()
+  await snapshot.watch()
+} else {
   await ctx.rebuild()
+  await snapshot.rebuild()
   await ctx.dispose()
+  await snapshot.dispose()
 }

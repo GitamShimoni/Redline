@@ -1,8 +1,8 @@
 {
   "name": "inline-review",
   "displayName": "Inline Review",
-  "description": "Review an AI agent's changes inline, Cursor-style: accept or reject each change. The git index is what you accepted.",
-  "version": "0.3.0",
+  "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
+  "version": "0.4.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -14,8 +14,9 @@
     "Other"
   ],
   "activationEvents": [
+    "onStartupFinished",
     "workspaceContains:.git",
-    "onStartupFinished"
+    "onView:inlineReview.sessions"
   ],
   "main": "./dist/extension.js",
   "extensionDependencies": [],
@@ -139,6 +140,91 @@
         "command": "inlineReview.showInline",
         "title": "Show removed lines inline",
         "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.ask",
+        "title": "Ask about this change",
+        "category": "Inline Review",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "inlineReview.thread.ask",
+        "title": "Ask",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.thread.fix",
+        "title": "Fix",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.startSession",
+        "title": "Start a Claude session in this worktree",
+        "category": "Inline Review",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "inlineReview.openPr",
+        "title": "Open PR",
+        "category": "Inline Review",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "inlineReview.openReviewWindow",
+        "title": "Open review window",
+        "category": "Inline Review",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "inlineReview.removeFromReview",
+        "title": "Remove from review",
+        "category": "Inline Review",
+        "icon": "$(close)"
+      },
+      {
+        "command": "inlineReview.refreshSidebar",
+        "title": "Refresh",
+        "category": "Inline Review",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "inlineReview.cleanupWorktrees",
+        "title": "Clean up merged worktrees",
+        "category": "Inline Review",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "inlineReview.removeWorktree",
+        "title": "Remove worktree",
+        "category": "Inline Review",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "inlineReview.openUrl",
+        "title": "Open in browser",
+        "category": "Inline Review",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "inlineReview.focusSessions",
+        "title": "Show sessions",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.openPending",
+        "title": "Open file to review",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.openWorktreeInReview",
+        "title": "Open in review window",
+        "category": "Inline Review",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "inlineReview.setupUsage",
+        "title": "Set up usage tracking",
+        "category": "Inline Review"
       }
     ],
     "menus": {
@@ -168,6 +254,102 @@
         {
           "command": "inlineReview.showInline",
           "when": "false"
+        },
+        {
+          "command": "inlineReview.thread.ask",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.thread.fix",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.openUrl",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.openPending",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.focusSessions",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.removeWorktree",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.openWorktreeInReview",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "inlineReview.openReviewWindow",
+          "when": "view == inlineReview.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "inlineReview.refreshSidebar",
+          "when": "view =~ /^inlineReview\\./",
+          "group": "navigation@9"
+        },
+        {
+          "command": "inlineReview.cleanupWorktrees",
+          "when": "view == inlineReview.worktrees",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "inlineReview.openPr",
+          "when": "view == inlineReview.sessions && viewItem == session-done",
+          "group": "inline@1"
+        },
+        {
+          "command": "inlineReview.startSession",
+          "when": "view == inlineReview.sessions && viewItem =~ /^session/",
+          "group": "inline@2"
+        },
+        {
+          "command": "inlineReview.removeFromReview",
+          "when": "view == inlineReview.sessions && viewItem =~ /^session/",
+          "group": "inline@3"
+        },
+        {
+          "command": "inlineReview.cleanupWorktrees",
+          "when": "view == inlineReview.worktrees && viewItem == repo-cleanable",
+          "group": "inline@1"
+        },
+        {
+          "command": "inlineReview.removeWorktree",
+          "when": "view == inlineReview.worktrees && viewItem =~ /^wt/",
+          "group": "inline@2"
+        },
+        {
+          "command": "inlineReview.openWorktreeInReview",
+          "when": "view == inlineReview.worktrees && viewItem == wt",
+          "group": "inline@1"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "inlineReview.thread.ask",
+          "group": "inline@1",
+          "when": "commentController == inline-review"
+        },
+        {
+          "command": "inlineReview.thread.fix",
+          "group": "inline@2",
+          "when": "commentController == inline-review"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "inlineReview.ask",
+          "when": "inlineReview.fileHasPending",
+          "group": "inlineReview@1"
         }
       ]
     },
@@ -248,7 +430,32 @@
           "highContrast": "editorCodeLens.foreground"
         }
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "inlineReview",
+          "title": "Inline Review",
+          "icon": "media/review.svg"
+        }
+      ]
+    },
+    "views": {
+      "inlineReview": [
+        {
+          "id": "inlineReview.sessions",
+          "name": "Sessions"
+        },
+        {
+          "id": "inlineReview.pullRequests",
+          "name": "Pull requests"
+        },
+        {
+          "id": "inlineReview.worktrees",
+          "name": "Worktrees"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",

@@ -1,0 +1,338 @@
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import * as vscode from 'vscode'
+import { defaultBase } from '../../claude-plugin/hooks/lib/git-info.js'
+import { FILES, userDir } from '../../claude-plugin/hooks/lib/paths.js'
+import { removeWorktree, upsertWorktree } from '../../claude-plugin/hooks/lib/registry.js'
+import { newestPlanSnapshot, usageLevel, usageText } from '../../claude-plugin/hooks/lib/usage.js'
+import { workspaceJson } from '../../claude-plugin/hooks/lib/workspace.js'
+import {
+  appendInbox,
+  bumpStat,
+  home,
+  readRegistry,
+  readText,
+  runTool,
+  updateRegistry,
+  userPath,
+  writeAtomic,
+} from '../review/files'
+import { anchorLine } from './plan'
+import type { Sidebar } from './sidebar'
+import type { ReviewStore } from './store'
+import type { Threads } from './threads'
+
+const STALE_MS = 10 * 60 * 1000
+
+/** ◷ 5h 34% · wk 12%, always on; amber at 70 %, red at 90 %. */
+export class UsageBar implements vscode.Disposable {
+  private item = vscode.window.createStatusBarItem('inlineReview.usage', vscode.StatusBarAlignment.Right, 900)
+  private sub: vscode.Disposable
+  constructor(private store: ReviewStore) {
+    this.item.name = 'Inline Review: Claude usage'
+    this.sub = store.onDidChangeShared(() => this.update())
+    this.update()
+  }
+
+  update(): void {
+    const snap = newestPlanSnapshot(this.store.usage as never)
+    if (!snap) {
+      this.item.text = '◷ usage —'
+      this.item.tooltip = 'Claude plan usage isn’t tracked yet. Click to set it up.'
+      this.item.command = 'inlineReview.setupUsage'
+      this.item.backgroundColor = undefined
+      return this.item.show()
+    }
+    const level = usageLevel(Math.max(snap.fiveHourPct ?? 0, snap.sevenDayPct ?? 0))
+    const stale = Date.now() - snap.ts > STALE_MS
+    const at = new Date(snap.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const reset = (t: number | null) =>
+      t ? new Date(t * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
+    this.item.text = '◷ ' + usageText(snap) + (stale ? ' (as of ' + at + ')' : '')
+    this.item.tooltip = `Claude plan usage\n5-hour window resets ${reset(snap.fiveHourResetsAt)}\nWeekly resets ${reset(snap.sevenDayResetsAt)}\nUpdated ${at}`
+    this.item.command = 'inlineReview.focusSessions'
+    this.item.backgroundColor =
+      level === 'high'
+        ? new vscode.ThemeColor('statusBarItem.errorBackground')
+        : level === 'warn'
+          ? new vscode.ThemeColor('statusBarItem.warningBackground')
+          : undefined
+    this.item.color = stale ? new vscode.ThemeColor('descriptionForeground') : undefined
+    this.item.show()
+  }
+
+  dispose(): void {
+    this.item.dispose()
+    this.sub.dispose()
+  }
+}
+
+export function registerCockpit(
+  ctx: vscode.ExtensionContext,
+  store: ReviewStore,
+  threads: Threads,
+  sidebar: Sidebar,
+  log: vscode.OutputChannel,
+): void {
+  const model = store.model
+  const wsPath = () => userPath(FILES.workspace)
+
+  const reg = (id: string, fn: (...args: unknown[]) => unknown) =>
+    ctx.subscriptions.push(
+      vscode.commands.registerCommand(id, async (...args: unknown[]) => {
+        try {
+          await fn(...args)
+        } catch (err) {
+          log.appendLine(id + ': ' + String(err))
+          void vscode.window.showErrorMessage('Inline Review: ' + (err instanceof Error ? err.message : String(err)))
+        }
+      }),
+    )
+
+  const rootFor = async (arg: unknown, onlyActive = true): Promise<string | undefined> => {
+    if (typeof arg === 'string' && model.roots().includes(arg)) return arg
+    if (arg && typeof arg === 'object' && 'id' in arg) {
+      const id = String((arg as { id: string }).id)
+      if (id.startsWith('s:')) return id.slice(2)
+    }
+    const ed = vscode.window.activeTextEditor
+    const here = ed && model.locate(ed.document.uri.fsPath)?.root
+    if (here && (!onlyActive || model.isActive(here))) return here
+    const roots = store.registry.worktrees.map((w) => w.path)
+    if (roots.length === 1) return roots[0]
+    const pick = await vscode.window.showQuickPick(
+      roots.map((r) => ({ label: store.labelOf(r), description: r, root: r })),
+      { placeHolder: 'Which worktree?' },
+    )
+    return pick?.root
+  }
+
+  // ---------- review window ----------
+
+  const writeWorkspace = async () => {
+    const regNow = await readRegistry()
+    const live = []
+    for (const e of regNow.worktrees)
+      if (
+        await fs.stat(e.path).then(
+          () => true,
+          () => false,
+        )
+      )
+        live.push(e)
+    const text = JSON.stringify(workspaceJson(live), null, 2)
+    // The file sits in the watched shared folder: rewriting it unchanged would loop (watch → refresh → write)
+    if ((await readText(wsPath())) !== text) await writeAtomic(wsPath(), text)
+    return live.length
+  }
+
+  reg('inlineReview.openReviewWindow', async () => {
+    const n = await writeWorkspace()
+    if (!n)
+      return void vscode.window.showInformationMessage(
+        'Inline Review: no worktree is under review yet. Claude adds one on its first edit in a worktree.',
+      )
+    const current = vscode.workspace.workspaceFile?.fsPath
+    if (current === wsPath()) return void vscode.commands.executeCommand('workbench.view.extension.inlineReview')
+    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(wsPath()), { forceNewWindow: true })
+  })
+
+  // Keep the open Review window's file in step with the registry (VS Code reloads the folders itself)
+  ctx.subscriptions.push(
+    store.onDidChangeShared(() => {
+      if (vscode.workspace.workspaceFile?.fsPath === wsPath()) void writeWorkspace()
+    }),
+  )
+
+  reg('inlineReview.removeFromReview', async (arg) => {
+    const root = await rootFor(arg, false)
+    if (!root) return
+    await model.git(root)?.setActive(false)
+    await updateRegistry((r) => removeWorktree(r, root))
+    await store.refreshRepo(root)
+    await store.refreshShared()
+  })
+
+  // ---------- ask / fix ----------
+
+  reg('inlineReview.ask', async (uriArg, id) => {
+    const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : vscode.window.activeTextEditor?.document.uri
+    if (!uri) return
+    const doc = await vscode.workspace.openTextDocument(uri)
+    const at = model.locate(uri.fsPath)
+    if (!at) return
+    const rev = store.review(uri)
+    const ed =
+      vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()
+        ? vscode.window.activeTextEditor
+        : undefined
+    let hunk = typeof id === 'string' ? rev?.hunks.find((h) => h.id === id) : undefined
+    if (!hunk && ed) {
+      const line = ed.selection.active.line
+      hunk = rev?.hunks.find((h) => line >= h.newStart && line < h.newStart + Math.max(1, h.newLines.length))
+    }
+    if (!ed) await vscode.window.showTextDocument(doc, { preview: false })
+    await threads.open(doc, at.root, hunk, typeof id === 'string' ? undefined : ed?.selection)
+  })
+  reg('inlineReview.thread.ask', (reply) => threads.ask(reply as vscode.CommentReply))
+  reg('inlineReview.thread.fix', (reply) => threads.fix(reply as vscode.CommentReply))
+
+  reg('inlineReview.startSession', async (arg) => {
+    const root = await rootFor(arg, false)
+    if (!root) return
+    const last = store.lastSession(root)
+    const term = vscode.window.createTerminal({ name: 'Claude · ' + store.labelOf(root), cwd: last?.cwd || root })
+    term.show()
+    term.sendText(last ? `claude --resume ${last.sessionId}` : 'claude')
+  })
+
+  // ---------- open PR ----------
+
+  reg('inlineReview.openPr', async (arg) => {
+    const root = await rootFor(arg)
+    if (!root) return
+    const git = model.git(root)
+    if (!git) return
+    await store.refreshRepo(root)
+    if (model.pendingFiles().some((f) => f.root === root))
+      return void vscode.window.showWarningMessage(
+        `${store.labelOf(root)} still has changes to review. Accept or reject them first.`,
+      )
+    const entry = store.entry(root)
+    const branch = (await git.branch()) ?? entry?.branch ?? ''
+    const suggested =
+      defaultBase(entry?.name ?? path.basename(root)) === 'staging' || defaultBase(branch) === 'staging'
+        ? 'staging'
+        : 'main'
+    const base = await vscode.window.showQuickPick(
+      [suggested, suggested === 'main' ? 'staging' : 'main'].map((b) => ({ label: '→ ' + b, base: b })),
+      { placeHolder: `Open a PR from ${store.labelOf(root)} (${branch}) to…` },
+    )
+    if (!base) return
+    const dir = await git.irDir()
+    const live = store.liveSession(root)
+    if (live) {
+      await appendInbox(dir, { kind: 'pr', text: '', base: base.base, worktree: path.basename(root) })
+      await bumpStat(dir, 'prs')
+      void vscode.window.showInformationMessage(
+        `Asked Claude (${store.labelOf(root)}) to commit what you accepted, push, and open the PR to ${base.base}.` +
+          (live.state === 'busy' ? ' It starts when Claude is free.' : ''),
+      )
+      return
+    }
+    // No live session: do it here
+    if (await git.hasStaged()) {
+      const msg = await vscode.window.showInputBox({
+        prompt: 'Commit message for the accepted changes',
+        value: branch.replace(/[-_/]+/g, ' '),
+      })
+      if (!msg) return
+      const c = await runTool('git', ['commit', '-m', msg], root, { timeoutMs: 120_000 })
+      if (c.code !== 0)
+        return void vscode.window.showErrorMessage('git commit failed: ' + (c.stderr || c.stdout).trim().slice(0, 300))
+    }
+    const p = await runTool('git', ['push', '-u', 'origin', 'HEAD'], root, { timeoutMs: 120_000 })
+    if (p.code !== 0) return void vscode.window.showErrorMessage('git push failed: ' + p.stderr.trim().slice(0, 300))
+    const pr = await runTool('gh', ['pr', 'create', '--base', base.base, '--fill'], root, { timeoutMs: 120_000 })
+    if (pr.missing)
+      return void vscode.window.showErrorMessage('Pushed. Install the GitHub CLI (gh) to open the PR from here.')
+    if (pr.code !== 0)
+      return void vscode.window.showErrorMessage('gh pr create failed: ' + pr.stderr.trim().slice(0, 300))
+    const url = pr.stdout.trim().split('\n').pop() ?? ''
+    await bumpStat(dir, 'prs')
+    await updateRegistry((r) => upsertWorktree(r, { path: root, prUrl: url }))
+    const open = await vscode.window.showInformationMessage('PR opened: ' + url, 'Open in browser')
+    if (open) void vscode.env.openExternal(vscode.Uri.parse(url))
+    void sidebar.load()
+  })
+
+  // ---------- sidebar ----------
+
+  reg('inlineReview.refreshSidebar', async () => {
+    await store.refreshShared()
+    await sidebar.load()
+  })
+  reg('inlineReview.cleanupWorktrees', (n) => sidebar.cleanup(n))
+  reg('inlineReview.removeWorktree', (n) => sidebar.removeOne(n))
+  reg('inlineReview.openUrl', (url) => vscode.env.openExternal(vscode.Uri.parse(String(url))))
+  reg('inlineReview.focusSessions', () => vscode.commands.executeCommand('inlineReview.sessions.focus'))
+  reg('inlineReview.openPending', async (fsPath) => {
+    const uri = vscode.Uri.file(String(fsPath))
+    if (
+      !(await fs.stat(uri.fsPath).then(
+        () => true,
+        () => false,
+      ))
+    )
+      return void vscode.commands.executeCommand('inlineReview.fullDiff', uri)
+    const ed = await vscode.window.showTextDocument(uri, { preview: false })
+    await store.refreshDoc(ed.document)
+    const first = store.review(uri)?.hunks[0]
+    if (first) {
+      const pos = new vscode.Position(anchorLine(first, ed.document.lineCount), 0)
+      ed.selection = new vscode.Selection(pos, pos)
+      ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter)
+    }
+  })
+  reg('inlineReview.openWorktreeInReview', async (n) => {
+    const hit = sidebar.rowFor(n)
+    if (!hit || hit.row.missing) return
+    await updateRegistry((r) =>
+      upsertWorktree(r, {
+        path: hit.row.path,
+        name: path.basename(hit.row.path),
+        repoRoot: hit.repo,
+        repoName: path.basename(hit.repo),
+        branch: hit.row.branch ?? undefined,
+      }),
+    )
+    await vscode.commands.executeCommand('inlineReview.openReviewWindow')
+  })
+
+  // ---------- usage tracking setup ----------
+
+  reg('inlineReview.setupUsage', async () => {
+    const settingsPath = path.join(home(), '.claude', 'settings.json')
+    const raw = await readText(settingsPath)
+    let settings: Record<string, unknown> = {}
+    if (raw && raw.trim()) {
+      try {
+        settings = JSON.parse(raw)
+      } catch {
+        return void vscode.window.showErrorMessage(
+          `~/.claude/settings.json isn't plain JSON (comments?), so it wasn't changed. Set statusLine by hand: see the README.`,
+        )
+      }
+    }
+    const node = await runTool('sh', ['-lc', 'command -v node'], home())
+    const nodePath = node.stdout.trim()
+    if (!nodePath)
+      return void vscode.window.showErrorMessage(
+        'Usage tracking needs Node.js on this Mac (the status-line script runs with node).',
+      )
+    const target = path.join(userDir(home()), FILES.snapshot)
+    const command = `"${nodePath}" "${target}"`
+    const prev = (settings.statusLine as { command?: string } | undefined)?.command
+    const detail =
+      `Copies the status-line script to ${target}\n` +
+      `Sets in ~/.claude/settings.json:\n  statusLine.command = ${command}\n` +
+      (prev && !prev.includes(FILES.snapshot) ? `Your current status line keeps showing: it runs\n  ${prev}\n` : '') +
+      `Takes effect in new Claude Code sessions.`
+    const go = await vscode.window.showWarningMessage(
+      'Set up Claude usage tracking?',
+      { modal: true, detail },
+      'Set up',
+    )
+    if (go !== 'Set up') return
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.copyFile(path.join(ctx.extensionPath, 'dist', 'snapshot.mjs'), target)
+    if (prev && !prev.includes(FILES.snapshot))
+      await writeAtomic(userPath(FILES.previousStatusLine), JSON.stringify({ command: prev }))
+    settings.statusLine = { ...(settings.statusLine as object | undefined), type: 'command', command }
+    if (raw) await writeAtomic(settingsPath + '.inline-review-backup', raw)
+    await writeAtomic(settingsPath, JSON.stringify(settings, null, 2) + '\n')
+    void vscode.window.showInformationMessage(
+      'Usage tracking is set up. It starts with your next Claude Code session (a backup of your settings is next to the file).',
+    )
+  })
+}

@@ -13,13 +13,32 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 
 ## Use it
 
-1. Open your repo in VS Code or Cursor and run **Inline Review: Start review here** (or click `◇ Review off` in the status bar). This stages what you have now as the starting point and turns review on for this repo.
-2. Let Claude work.
-3. Changed files show:
-   - added lines in green, with the changed words brighter;
-   - a one-line edit with its old version faded at the end: `⟵ was: …`;
-   - a dashed red line where code was removed. Hover it to see the removed code; click **⌄ N removed** to see it as real red rows, or **Diff** for the full diff.
-4. Accept or reject each change with **✓ Accept · ✕ Reject** above it (or ⌥⌘Y / ⌥⌘N). For a whole file, use the review bar at the bottom right (`‹ File 2 of 3 ›  ↑ Change 2 of 5 ↓  ✕ Reject file  ✓ Accept file`); for everything, click `◆ N files to review`.
+### The flow
+
+1. Run 2–3 Claude sessions as usual. When Claude first edits a file in a **worktree**, review turns on there by itself. Nothing is staged; your main checkout is never touched. For a main checkout, run **Inline Review: Start review here**.
+2. Click **Open in editor** on Claude's band (or run **Inline Review: Open review window**). One Cursor/VS Code window opens with every worktree under review, each in **its own color** (🟦 🟩 🟧 🟪 🟥 🟨 🟫 ⬜).
+3. Each change is tinted in its worktree's color, with `🟦 be-kling4  ✅ Accept  ❌ Reject  💬 Ask  ⧉ Diff` above it. **Hover** a change to see **why it exists**: your request and what Claude said before the edit.
+4. **💬 Ask** opens a thread under the change. **Ask** answers from a copy of the session that wrote it, so it knows why. **Fix** sends your request to that session, and the result shows up as a new change to review.
+5. When a worktree is fully reviewed, the review bar shows **Open PR**. Claude commits exactly what you accepted, pushes, and opens the PR (or the extension does it, if no session is running).
+6. **The gate:** while anything is pending in a worktree, Claude can't stage, commit, push or open a PR there. It's told you're reviewing and carries on with other work. `/inline-review gate off` turns this off for a session.
+
+### The sidebar (Inline Review icon in the activity bar)
+
+- **Sessions:** every worktree under review, with files to review, context %, busy/idle, and counters (✅ ❌ 💬 🔧 PRs).
+- **Pull requests:** open PRs of each repo, split into **→ main** and **→ staging**, with checks status. Needs the GitHub CLI (`gh`), logged in.
+- **Worktrees:** every worktree with its status (`merged ✓`, `closed`, `PR open`, `dirty`, `unpushed`, `missing folder`). **Clean up** removes merged/closed ones that are clean and pushed, and prunes missing folders. It never uses `--force` and lists exactly what it will do first.
+
+### Usage and context, always visible
+
+Run **Inline Review: Set up usage tracking** once. It adds a status-line script to `~/.claude/settings.json` (your existing status line keeps working, and a backup is made). Then the status bar shows `◷ 5h 34% · wk 12%`, the Sessions view shows each session's context %, and Claude's band shows both.
+
+### Reviewing
+
+- Added lines are tinted in the worktree's color, with the changed words brighter.
+- A one-line edit shows its old version faded at the end: `⟵ was: …`.
+- A dashed red line marks where code was removed. Hover it, or click **⌄ N removed** to see real red rows, or **⧉ Diff** for the full diff.
+- The review bar (bottom right): `🟦 be-kling4 · ‹ File 2 of 4 ›  ↑ Change 2 of 5 ↓  ❌ Reject file  ✅ Accept file`. When you finish a file, the next one opens by itself.
+- **Bigger buttons:** the buttons above changes use VS Code's `editor.codeLensFontSize` setting (try `14`). It also affects other extensions' rows, such as GitLens.
 
 | | Mac | Windows / Linux |
 |---|---|---|
@@ -29,20 +48,16 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 | Next / previous file | ⌥⇧] / ⌥⇧[ | Alt+Shift+] / Alt+Shift+[ |
 | List of changes | ⌥⌘R | Ctrl+Alt+R |
 
-You never need to go back to Claude to move around: when you finish a file (its last change accepted or rejected), the next file to review opens by itself (`inlineReview.autoAdvance`), and the review bar's `‹ File 2 of 3 ›` moves between files.
-
-Review after Claude's turn ends. If you reject while Claude is still editing, it may redo the change.
-
 ## Install
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.3.0.vsix      # VS Code
+code --install-extension inline-review-0.4.0.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.
 
-### "Review waiting" in Claude Code / Claude Desktop
+### The Claude Code plugin (required for v2 features)
 
 The `claude-plugin/` folder is a small Claude Code mod. When a repo with review on has pending changes, it shows `◇ 3 files to review in your editor · +12 −4  [Open in editor]` above the prompt, and a toast when Claude's turn ends.
 
@@ -51,7 +66,7 @@ claude plugin marketplace add /path/to/inline-review
 claude plugin install inline-review@inline-review
 ```
 
-Then run `/reload-plugins` in open sessions. `/inline-review` shows the count, `/inline-review open` opens the first change, and `/inline-review editor cursor` makes **Open** use Cursor (the default is `code`). It needs a Claude Code version that supports mods (2.1.287+), like Overwatch.
+Then run `/reload-plugins` in open sessions (or `claude plugin marketplace update inline-review` first, when updating). `/inline-review` shows what's pending per worktree, `/inline-review open` opens the review window, `/inline-review editor cursor` makes it open in Cursor (the default is `code`), and `/inline-review gate off|on` controls the gate. It needs a Claude Code version that supports mods (2.1.287+), like Overwatch.
 
 ## Turn it off
 

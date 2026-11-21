@@ -184,6 +184,29 @@ export class GitRaw {
     return path.resolve(this.root, p)
   }
 
+  /** True when the index differs from HEAD (something accepted and not yet committed). */
+  async hasStaged(): Promise<boolean> {
+    const r = await exec(this.gitPath, this.root, ['diff', '--cached', '--quiet'])
+    return r.code === 1
+  }
+
+  /** Commits on this branch that no remote has. */
+  async unpushedCount(): Promise<number> {
+    const r = await exec(this.gitPath, this.root, ['rev-list', '--count', 'HEAD', '--not', '--remotes'])
+    return r.code === 0 ? Number(r.stdout.toString('utf8').trim()) || 0 : 0
+  }
+
+  async branch(): Promise<string | null> {
+    const r = await exec(this.gitPath, this.root, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    const b = r.code === 0 ? r.stdout.toString('utf8').trim() : ''
+    return b && b !== 'HEAD' ? b : null
+  }
+
+  /** This worktree's own Inline Review folder (inside its git dir), for why/inbox/outbox/threads/stats. */
+  async irDir(): Promise<string> {
+    return path.dirname(await this.markerPath())
+  }
+
   async isActive(): Promise<boolean> {
     try {
       await fs.access(await this.markerPath())

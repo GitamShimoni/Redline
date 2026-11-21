@@ -12,3 +12,5 @@ eslint.config.mjs
 vitest.config.mts
 CLAUDE.md
 .gitignore
+!media/**
+!dist/snapshot.mjs
