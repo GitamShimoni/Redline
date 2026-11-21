@@ -18,6 +18,7 @@ import {
   writeAtomic,
 } from '../review/files'
 import { anchorLine } from './plan'
+import { Hovers } from './editorUi'
 import type { Sidebar } from './sidebar'
 import type { ReviewStore } from './store'
 import type { Threads } from './threads'
@@ -173,6 +174,18 @@ export function registerCockpit(
     }
     if (!ed) await vscode.window.showTextDocument(doc, { preview: false })
     await threads.open(doc, at.root, hunk, typeof id === 'string' ? undefined : ed?.selection)
+  })
+  reg('inlineReview.why', async (uriArg, id) => {
+    const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : vscode.window.activeTextEditor?.document.uri
+    if (!uri) return
+    const ed = await vscode.window.showTextDocument(uri, { preview: false })
+    const h = store.review(uri)?.hunks.find((x) => x.id === id) ?? store.review(uri)?.hunks[0]
+    if (!h) return
+    const line = anchorLine(h, ed.document.lineCount)
+    const pos = new vscode.Position(line, 0)
+    ed.selection = new vscode.Selection(pos, pos)
+    Hovers.forced = { uri: uri.toString(), line, until: Date.now() + 5000 }
+    await vscode.commands.executeCommand('editor.action.showHover')
   })
   reg('inlineReview.thread.ask', (reply) => threads.ask(reply as vscode.CommentReply))
   reg('inlineReview.thread.fix', (reply) => threads.fix(reply as vscode.CommentReply))

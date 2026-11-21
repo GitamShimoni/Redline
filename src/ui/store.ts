@@ -28,6 +28,11 @@ interface GitApi {
   onDidCloseRepository: vscode.Event<GitApiRepository>
 }
 
+/** A stable string for "what the UI shows"; equal strings mean nothing to redraw. */
+export function changeSignature(...parts: unknown[]): string {
+  return JSON.stringify(parts)
+}
+
 export const config = () => vscode.workspace.getConfiguration('inlineReview')
 export const enabled = () => config().get<boolean>('enabled', true)
 
@@ -150,11 +155,30 @@ export class ReviewStore implements vscode.Disposable {
       this.scheduleRepo(at.root)
       if (!this.model.isActive(at.root) && enabled()) this.offEmitter.fire(at.root)
     }
+    // A "change" can be only a new access time: on macOS a read updates it, and every refresh's `git diff` reads the
+    // unstaged files, so reacting to it refreshes forever (and the Accept / Reject row, redrawn nonstop, can't be
+    // clicked). Only a new modification time or size counts.
+    const seen = new Map<string, string>()
+    const onFsChange = async (uri: vscode.Uri) => {
+      try {
+        const st = await vscode.workspace.fs.stat(uri)
+        const stamp = st.mtime + ':' + st.size
+        if (seen.get(uri.fsPath) === stamp) return
+        seen.set(uri.fsPath, stamp)
+      } catch {
+        // Gone or unreadable: let the refresh find out
+      }
+      onFs(uri)
+    }
+    const onFsGone = (uri: vscode.Uri) => {
+      seen.delete(uri.fsPath)
+      onFs(uri)
+    }
     this.disposables.push(
       watcher,
       watcher.onDidCreate(onFs),
-      watcher.onDidDelete(onFs),
-      watcher.onDidChange(onFs),
+      watcher.onDidDelete(onFsGone),
+      watcher.onDidChange((uri) => void onFsChange(uri)),
       vscode.workspace.onDidChangeTextDocument((e) => this.scheduleDoc(e.document)),
       vscode.workspace.onDidOpenTextDocument((d) => this.scheduleDoc(d)),
       vscode.workspace.onDidCloseTextDocument((d) => {
@@ -254,9 +278,26 @@ export class ReviewStore implements vscode.Disposable {
     return this.model.pendingFiles().length > 0 || [...this.reviews.values()].some((r) => r.hunks.length > 0)
   }
 
+  private lastSignature = ''
+  private lastActive: string | undefined
+
+  /**
+   * Tells the UI something changed, but only when something did: the same changes, files, colors and
+   * active editor as last time redraw nothing. Every redraw rebuilds the Accept / Reject rows, so firing
+   * on no-op refreshes would make them flicker and miss clicks.
+   */
   private fire(): void {
     const ed = vscode.window.activeTextEditor
     const rev = ed && this.review(ed.document.uri)
+    const signature = changeSignature(
+      [...this.reviews.entries()].map(([k, r]) => [k, r.status, r.hunks.map((h) => h.id + '@' + h.newStart)]),
+      this.model.pendingFiles().map((f) => [f.fsPath, f.status, f.added, f.removed]),
+      this.model.roots().map((r) => [r, this.model.isActive(r), this.colorOf(r)]),
+    )
+    const active = ed?.document.uri.toString()
+    if (signature === this.lastSignature && active === this.lastActive) return
+    this.lastSignature = signature
+    this.lastActive = active
     void vscode.commands.executeCommand('setContext', 'inlineReview.hasPending', this.hasPending())
     void vscode.commands.executeCommand(
       'setContext',

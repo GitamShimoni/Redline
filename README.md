@@ -17,7 +17,7 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 
 1. Run 2–3 Claude sessions as usual. When Claude first edits a file in a **worktree**, review turns on there by itself (nothing is staged). In a **main checkout** (a normal clone) it doesn't turn on by itself, because your own work may be there. Instead, Claude's band shows `<repo>: review is off  [Review in editor]`, Cursor offers "Review them", and the status bar shows `◇ Review off · N files`. Any of them turns it on, and you choose: review everything uncommitted, or start fresh from now.
 2. Click **Open in editor** on Claude's band (or run **Inline Review: Open review window**). One Cursor/VS Code window opens with every worktree under review, each in **its own color** (🟦 🟩 🟧 🟪 🟥 🟨 🟫 ⬜).
-3. Each change is tinted in its worktree's color, with `🟦 be-kling4  ✅ Accept  ❌ Reject  💬 Ask  ⧉ Diff` above it. **Hover** a change to see **why it exists**: your request and what Claude said before the edit.
+3. Each change has `🟦 be-kling4  ✅ Accept  ❌ Reject  💬 Ask  ⓘ Why  ⧉ Diff` above it, and a bar in the worktree's color in the gutter (with a red notch where lines were removed). **ⓘ Why** shows why the change exists: your request and what Claude said before the edit, plus any removed lines. That card doesn't pop up by itself near the buttons, so it never covers them.
 4. **💬 Ask** opens a thread under the change. **Ask** answers from a copy of the session that wrote it, so it knows why. **Fix** sends your request to that session, and the result shows up as a new change to review.
 5. When a worktree is fully reviewed, the review bar shows **Open PR**. Claude commits exactly what you accepted, pushes, and opens the PR (or the extension does it, if no session is running).
 6. **The gate:** while anything is pending in a worktree, Claude can't stage, commit, push or open a PR there. It's told you're reviewing and carries on with other work. `/inline-review gate off` turns this off for a session.
@@ -52,7 +52,7 @@ Run **Inline Review: Set up usage tracking** once. It adds a status-line script 
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.4.1.vsix      # VS Code
+code --install-extension inline-review-0.4.7.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.

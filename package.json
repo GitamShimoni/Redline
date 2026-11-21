@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.4.1",
+  "version": "0.4.7",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -225,6 +225,11 @@
         "command": "inlineReview.setupUsage",
         "title": "Set up usage tracking",
         "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.why",
+        "title": "Why was this changed?",
+        "category": "Inline Review"
       }
     ],
     "menus": {
@@ -281,6 +286,10 @@
         },
         {
           "command": "inlineReview.openWorktreeInReview",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.why",
           "when": "false"
         }
       ],
@@ -423,11 +432,11 @@
       },
       {
         "id": "inlineReview.ghostText",
-        "description": "The old version shown after a one-line edit.",
+        "description": "The old version shown after a one-line edit, in red as removed text.",
         "defaults": {
-          "dark": "editorCodeLens.foreground",
-          "light": "editorCodeLens.foreground",
-          "highContrast": "editorCodeLens.foreground"
+          "dark": "#f07070",
+          "light": "#c62828",
+          "highContrast": "#ff8080"
         }
       }
     ],

@@ -10,43 +10,36 @@ import { config, type ReviewStore } from './store'
 const color = (id: string) => new vscode.ThemeColor(id)
 const rgba = (rgb: number[], a: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`
 
-interface DecorationSet {
-  added: vscode.TextEditorDecorationType
-  words: vscode.TextEditorDecorationType
-  seamAbove: vscode.TextEditorDecorationType
-  seamBelow: vscode.TextEditorDecorationType
+/** Additions and removals keep the usual diff colors in every worktree, so the kind of change reads at a glance. */
+const ADDED_RGB = [46, 180, 90]
+const REMOVED_RGB = [230, 70, 70]
+
+/**
+ * The mark in the gutter of each change's first line (the line right under its Accept / Reject row): a bar in the
+ * worktree's color, with a red notch when lines were removed there. Nothing on that line is drawn with a border:
+ * borders and other overlays next to the button row can sit on top of it and swallow clicks.
+ */
+const gutterMark = (rgb: number[], removed: boolean) => {
+  const notch = removed ? `<path d="M0 1 L5 5 L0 9 Z" fill="${rgba(REMOVED_RGB, 1)}"/>` : ''
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect x="7" y="1" width="5" height="14" rx="2" fill="${rgba(rgb, 1)}"/>${notch}</svg>`
+  return vscode.window.createTextEditorDecorationType({
+    gutterIconPath: vscode.Uri.parse('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')),
+    gutterIconSize: 'contain',
+    overviewRulerColor: removed ? rgba(REMOVED_RGB, 0.9) : undefined,
+    overviewRulerLane: vscode.OverviewRulerLane.Left,
+  })
 }
 
-/** One set of marks per worktree color: tinted lines, a colored bar on the left, and the seam in that color. */
-function decorationSet(rgb: number[]): DecorationSet {
-  const seam = (width: string) =>
-    vscode.window.createTextEditorDecorationType({
-      isWholeLine: true,
-      borderWidth: width,
-      borderStyle: 'dashed',
-      borderColor: rgba([230, 70, 70], 0.9),
-      overviewRulerColor: rgba([230, 70, 70], 0.9),
-      overviewRulerLane: vscode.OverviewRulerLane.Left,
-    })
-  return {
-    added: vscode.window.createTextEditorDecorationType({
-      isWholeLine: true,
-      backgroundColor: rgba(rgb, 0.13),
-      borderWidth: '0 0 0 3px',
-      borderStyle: 'solid',
-      borderColor: rgba(rgb, 0.85),
-      overviewRulerColor: rgba(rgb, 0.9),
-      overviewRulerLane: vscode.OverviewRulerLane.Left,
-    }),
-    words: vscode.window.createTextEditorDecorationType({ backgroundColor: rgba(rgb, 0.32), borderRadius: '2px' }),
-    seamAbove: seam('1px 0 0 0'),
-    seamBelow: seam('0 0 1px 0'),
-  }
-}
-
-/** Draws the marks for every visible editor whenever the store changes, in each worktree's color. */
+/** Draws the marks for every visible editor: green added lines (background only), the worktree's color in the gutter. */
 export class Decorator implements vscode.Disposable {
-  private sets = new Map<string, DecorationSet>()
+  private marks = new Map<string, vscode.TextEditorDecorationType>()
+  private added = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: rgba(ADDED_RGB, 0.13),
+    overviewRulerColor: rgba(ADDED_RGB, 0.9),
+    overviewRulerLane: vscode.OverviewRulerLane.Left,
+  })
+  private words = vscode.window.createTextEditorDecorationType({ backgroundColor: rgba(ADDED_RGB, 0.32) })
   private ghost = vscode.window.createTextEditorDecorationType({
     after: {
       color: color('inlineReview.ghostText'),
@@ -64,13 +57,14 @@ export class Decorator implements vscode.Disposable {
     ]
   }
 
-  private set(name: string): DecorationSet {
-    let s = this.sets.get(name)
-    if (!s) {
-      s = decorationSet(paletteEntry(name).rgb)
-      this.sets.set(name, s)
+  private mark(name: string, removed: boolean): vscode.TextEditorDecorationType {
+    const key = name + (removed ? ':r' : '')
+    let m = this.marks.get(key)
+    if (!m) {
+      m = gutterMark(paletteEntry(name).rgb, removed)
+      this.marks.set(key, m)
     }
-    return s
+    return m
   }
 
   drawAll(): void {
@@ -82,35 +76,31 @@ export class Decorator implements vscode.Disposable {
     const mine = rev ? this.store.colorOf(rev.root) : undefined
     const plan = planDecorations(rev?.hunks ?? [], ed.document.lineCount, config().get('ghostText', true))
     const line = (n: number) => ed.document.lineAt(Math.min(n, ed.document.lineCount - 1)).range
-    // Clear every color's marks, then draw this file's in its worktree's color
-    for (const [name, s] of this.sets) {
-      if (name === mine) continue
-      for (const t of Object.values(s)) ed.setDecorations(t, [])
-    }
+    for (const [key, m] of this.marks) if (!mine || !key.startsWith(mine)) ed.setDecorations(m, [])
     ed.setDecorations(
       this.ghost,
       plan.ghosts.map((g) => ({ range: line(g.line), renderOptions: { after: { contentText: g.text } } })),
     )
-    if (!mine) return
-    const s = this.set(mine)
-    ed.setDecorations(s.added, plan.added.map(line))
+    ed.setDecorations(this.added, plan.added.map(line))
     ed.setDecorations(
-      s.words,
+      this.words,
       plan.words.map((w) => new vscode.Range(w.line, w.start, w.line, w.end)),
     )
+    if (!mine || !rev) return
+    const n = ed.document.lineCount
+    const removedHere = (h: Hunk) => h.oldLines.length > 0 && !isOneLineEdit(h)
     ed.setDecorations(
-      s.seamAbove,
-      plan.seams.filter((x) => !x.below).map((x) => line(x.line)),
+      this.mark(mine, false),
+      rev.hunks.filter((h) => !removedHere(h)).map((h) => line(anchorLine(h, n))),
     )
     ed.setDecorations(
-      s.seamBelow,
-      plan.seams.filter((x) => x.below).map((x) => line(x.line)),
+      this.mark(mine, true),
+      rev.hunks.filter(removedHere).map((h) => line(anchorLine(h, n))),
     )
   }
 
   dispose(): void {
-    this.ghost.dispose()
-    for (const s of this.sets.values()) for (const t of Object.values(s)) t.dispose()
+    for (const t of [this.ghost, this.added, this.words, ...this.marks.values()]) t.dispose()
     for (const d of this.subs) d.dispose()
   }
 }
@@ -141,6 +131,7 @@ export class Lenses implements vscode.CodeLensProvider {
         lens('✅ Accept', 'inlineReview.acceptHunk', [uri, h.id]),
         lens('❌ Reject', 'inlineReview.rejectHunk', [uri, h.id]),
         lens('💬 Ask', 'inlineReview.ask', [uri, h.id]),
+        lens('ⓘ Why', 'inlineReview.why', [uri, h.id]),
         ...(removed ? [lens(`⌄ ${h.oldLines.length} removed`, 'inlineReview.showInline', [uri, h.id])] : []),
         lens('⧉ Diff', 'inlineReview.fullDiff', [uri]),
       ]
@@ -239,13 +230,25 @@ export class ReviewBar implements vscode.Disposable {
 }
 
 /** The hover card on a change's first line: removed code as a diff, with actions. */
+/**
+ * The change card: why it exists, buttons, removed lines. It opens on demand (ⓘ Why), or by itself only on lines
+ * far enough below the button row: VS Code puts a hover card above the line, and near the row it would cover the
+ * Accept / Reject buttons and swallow the click.
+ */
 export class Hovers implements vscode.HoverProvider {
+  /** Set by the Why button: the next hover on this line opens even though it's next to the row. */
+  static forced: { uri: string; line: number; until: number } | null = null
+
   constructor(private store: ReviewStore) {}
 
   async provideHover(doc: vscode.TextDocument, pos: vscode.Position): Promise<vscode.Hover | undefined> {
     const rev = this.store.review(doc.uri)
     const h = rev?.hunks.find((x) => hunkCovers(x, pos.line, doc.lineCount))
     if (!rev || !h) return undefined
+    const f = Hovers.forced
+    const forced = !!f && f.uri === doc.uri.toString() && f.line === pos.line && Date.now() < f.until
+    if (forced) Hovers.forced = null
+    else if (pos.line - anchorLine(h, doc.lineCount) < HOVER_CLEAR_LINES) return undefined
     let why: WhyInfo | null | undefined
     try {
       const git = this.store.model.git(rev.root)
@@ -257,6 +260,9 @@ export class Hovers implements vscode.HoverProvider {
     return new vscode.Hover(card(h, doc.uri.toString(), this.store.labelOf(rev.root), why))
   }
 }
+
+/** A card opened by itself on a line this close under the button row could cover the buttons. */
+const HOVER_CLEAR_LINES = 12
 
 const CARD_COMMANDS = [
   'inlineReview.ask',
