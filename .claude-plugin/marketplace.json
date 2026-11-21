@@ -1,0 +1,7 @@
+{
+  "name": "inline-review",
+  "owner": { "name": "Gitam" },
+  "plugins": [
+    { "name": "inline-review", "source": "./claude-plugin", "description": "Shows above the prompt when changes are waiting for review in your editor" }
+  ]
+}

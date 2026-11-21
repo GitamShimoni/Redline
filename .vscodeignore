@@ -1,0 +1,13 @@
+.vscode/**
+src/**
+test/**
+docs/**
+claude-plugin/**
+.claude-plugin/**
+node_modules/**
+**/*.map
+tsconfig.json
+esbuild.mjs
+eslint.config.mjs
+vitest.config.mts
+CLAUDE.md

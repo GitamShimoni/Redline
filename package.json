@@ -1,0 +1,132 @@
+{
+  "name": "inline-review",
+  "displayName": "Inline Review",
+  "description": "Review an AI agent's changes inline, Cursor-style: accept or reject each change. The git index is what you accepted.",
+  "version": "0.1.0",
+  "publisher": "gitam",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "activationEvents": [
+    "workspaceContains:.git",
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "extensionDependencies": [],
+  "contributes": {
+    "configuration": {
+      "title": "Inline Review",
+      "properties": {
+        "inlineReview.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Master switch. When off, nothing is drawn and no git commands run."
+        },
+        "inlineReview.ghostText": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the old version of a one-line edit as faded text after the line."
+        },
+        "inlineReview.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Accept / Reject buttons above each change."
+        },
+        "inlineReview.maxFileSizeKB": {
+          "type": "number",
+          "default": 1024,
+          "description": "Larger files get file-level Accept / Reject only."
+        }
+      }
+    },
+    "commands": [
+      { "command": "inlineReview.start", "title": "Start review here", "category": "Inline Review" },
+      { "command": "inlineReview.stop", "title": "Stop review here", "category": "Inline Review" },
+      { "command": "inlineReview.acceptBaseline", "title": "Accept current state as baseline", "category": "Inline Review" },
+      { "command": "inlineReview.acceptHunk", "title": "Accept change", "category": "Inline Review", "icon": "$(check)" },
+      { "command": "inlineReview.rejectHunk", "title": "Reject change", "category": "Inline Review", "icon": "$(close)" },
+      { "command": "inlineReview.acceptFile", "title": "Accept file", "category": "Inline Review", "icon": "$(check-all)" },
+      { "command": "inlineReview.rejectFile", "title": "Reject file", "category": "Inline Review", "icon": "$(discard)" },
+      { "command": "inlineReview.acceptAll", "title": "Accept all changes", "category": "Inline Review" },
+      { "command": "inlineReview.rejectAll", "title": "Reject all changes", "category": "Inline Review" },
+      { "command": "inlineReview.next", "title": "Next change", "category": "Inline Review", "icon": "$(arrow-down)" },
+      { "command": "inlineReview.prev", "title": "Previous change", "category": "Inline Review", "icon": "$(arrow-up)" },
+      { "command": "inlineReview.list", "title": "Show changes to review", "category": "Inline Review" },
+      { "command": "inlineReview.fullDiff", "title": "Full diff", "category": "Inline Review", "icon": "$(diff)" },
+      { "command": "inlineReview.showInline", "title": "Show removed lines inline", "category": "Inline Review" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "inlineReview.acceptFile", "when": "inlineReview.fileHasPending", "group": "navigation@1" },
+        { "command": "inlineReview.rejectFile", "when": "inlineReview.fileHasPending", "group": "navigation@2" },
+        { "command": "inlineReview.fullDiff", "when": "inlineReview.fileHasPending", "group": "navigation@3" },
+        { "command": "inlineReview.next", "when": "inlineReview.hasPending", "group": "navigation@4" }
+      ],
+      "commandPalette": [
+        { "command": "inlineReview.showInline", "when": "false" }
+      ]
+    },
+    "keybindings": [
+      { "command": "inlineReview.acceptHunk", "key": "ctrl+alt+y", "mac": "alt+cmd+y", "when": "editorTextFocus && inlineReview.hasPending" },
+      { "command": "inlineReview.rejectHunk", "key": "ctrl+alt+n", "mac": "alt+cmd+n", "when": "editorTextFocus && inlineReview.hasPending" },
+      { "command": "inlineReview.next", "key": "alt+]", "when": "inlineReview.hasPending" },
+      { "command": "inlineReview.prev", "key": "alt+[", "when": "inlineReview.hasPending" },
+      { "command": "inlineReview.list", "key": "ctrl+alt+r", "mac": "alt+cmd+r", "when": "inlineReview.hasPending" }
+    ],
+    "colors": [
+      {
+        "id": "inlineReview.addedLineBackground",
+        "description": "Background of lines added by a pending change.",
+        "defaults": { "dark": "diffEditor.insertedLineBackground", "light": "diffEditor.insertedLineBackground", "highContrast": "diffEditor.insertedLineBackground" }
+      },
+      {
+        "id": "inlineReview.addedWordBackground",
+        "description": "Background of the changed words in a one-line edit.",
+        "defaults": { "dark": "diffEditor.insertedTextBackground", "light": "diffEditor.insertedTextBackground", "highContrast": "diffEditor.insertedTextBackground" }
+      },
+      {
+        "id": "inlineReview.removedSeam",
+        "description": "The dashed line marking where code was removed.",
+        "defaults": { "dark": "editorGutter.deletedBackground", "light": "editorGutter.deletedBackground", "highContrast": "editorGutter.deletedBackground" }
+      },
+      {
+        "id": "inlineReview.ghostText",
+        "description": "The old version shown after a one-line edit.",
+        "defaults": { "dark": "editorCodeLens.foreground", "light": "editorCodeLens.foreground", "highContrast": "editorCodeLens.foreground" }
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "format": "prettier --write src test claude-plugin",
+    "format:check": "prettier --check src test claude-plugin",
+    "test": "vitest run",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "diff": "^7.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@types/diff": "^7.0.0",
+    "@types/node": "^20.0.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^2.1.0"
+  }
+}
