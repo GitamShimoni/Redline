@@ -1,0 +1,97 @@
+// Pure helpers for the editor UI: no `vscode` import, so they're unit-tested directly.
+import { isOneLineEdit, type Hunk } from '../core/hunks'
+import { stripEol } from '../core/text'
+import { wordDiff, type CharRange } from '../core/words'
+
+export const GHOST_MAX = 80
+export const HOVER_MAX_LINES = 40
+
+export interface DecorationPlan {
+  /** Whole lines added or changed (0-based). */
+  added: number[]
+  words: Array<{ line: number } & CharRange>
+  ghosts: Array<{ line: number; text: string }>
+  /** Where lines were removed: a dashed line above `line`, or below it when `below` (removed at the end). */
+  seams: Array<{ line: number; below: boolean }>
+}
+
+export function cut(s: string, max: number): string {
+  return s.length <= max ? s : s.slice(0, max - 1) + '…'
+}
+
+/** The whole-line, word, ghost and seam marks for one file's changes. */
+export function planDecorations(hunks: Hunk[], lineCount: number, ghost: boolean): DecorationPlan {
+  const plan: DecorationPlan = { added: [], words: [], ghosts: [], seams: [] }
+  const last = Math.max(0, lineCount - 1)
+  for (const h of hunks) {
+    for (let i = 0; i < h.newLines.length; i++) plan.added.push(h.newStart + i)
+    if (isOneLineEdit(h)) {
+      for (const r of wordDiff(h.oldLines[0]!, h.newLines[0]!)) plan.words.push({ line: h.newStart, ...r })
+      if (ghost)
+        plan.ghosts.push({ line: h.newStart, text: '⟵ was: ' + cut(stripEol(h.oldLines[0]!).trim(), GHOST_MAX) })
+    } else if (h.oldLines.length) {
+      const below = h.newStart > last || (h.kind === 'delete' && h.newStart >= lineCount)
+      plan.seams.push({ line: Math.min(h.newStart, last), below })
+    }
+  }
+  return plan
+}
+
+/** The line a change's buttons and hover sit on. */
+export function anchorLine(h: Hunk, lineCount: number): number {
+  return Math.min(h.newStart, Math.max(0, lineCount - 1))
+}
+
+const commandLink = (label: string, id: string, args: unknown[]) =>
+  `[${label}](command:${id}?${encodeURIComponent(JSON.stringify(args))})`
+
+/** The hover card: the removed and added code as a diff block, with action links. */
+export function hoverMarkdown(h: Hunk, uri: string): string {
+  const shown = h.oldLines.slice(0, HOVER_MAX_LINES)
+  const body = [
+    ...shown.map((l) => '- ' + stripEol(l)),
+    ...(h.oldLines.length > shown.length ? ['  … ' + (h.oldLines.length - shown.length) + ' more'] : []),
+    ...h.newLines.slice(0, HOVER_MAX_LINES).map((l) => '+ ' + stripEol(l)),
+  ]
+  const fence = body.some((l) => l.includes('```')) ? '~~~~' : '```'
+  const removed = h.oldLines.length
+  const title = removed
+    ? `**${removed} line${removed === 1 ? '' : 's'} removed**` +
+      (h.newLines.length ? `, ${h.newLines.length} added` : '')
+    : `**${h.newLines.length} line${h.newLines.length === 1 ? '' : 's'} added**`
+  const links = [
+    commandLink('$(check) Accept', 'inlineReview.acceptHunk', [uri, h.id]),
+    commandLink('$(close) Reject', 'inlineReview.rejectHunk', [uri, h.id]),
+    ...(removed ? [commandLink('$(chevron-down) Show inline', 'inlineReview.showInline', [uri, h.id])] : []),
+    commandLink('$(diff) Full diff', 'inlineReview.fullDiff', [uri]),
+  ]
+  return [title, '', fence + 'diff', ...body, fence, '', links.join(' &nbsp;·&nbsp; ')].join('\n')
+}
+
+export interface NavFile {
+  key: string
+  /** Lines of its changes, in order; empty for a file that has no line view (deleted, binary). */
+  lines: number[]
+}
+
+export interface NavTarget {
+  key: string
+  line: number
+}
+
+/** The next (or previous) change after the cursor, across files in order, wrapping around. */
+export function nextTarget(files: NavFile[], current: NavTarget | null, dir: 1 | -1): NavTarget | null {
+  const all: NavTarget[] = []
+  for (const f of files) {
+    if (!f.lines.length) all.push({ key: f.key, line: 0 })
+    for (const line of f.lines) all.push({ key: f.key, line })
+  }
+  if (!all.length) return null
+  const order = (t: NavTarget) => files.findIndex((f) => f.key === t.key)
+  if (!current) return dir === 1 ? all[0]! : all[all.length - 1]!
+  const cf = files.findIndex((f) => f.key === current.key)
+  const cmp = (t: NavTarget) => order(t) - cf || t.line - current.line
+  if (dir === 1) return all.find((t) => (cf < 0 ? false : cmp(t) > 0)) ?? all[0]!
+  for (let i = all.length - 1; i >= 0; i--) if (cf >= 0 && cmp(all[i]!) < 0) return all[i]!
+  return all[all.length - 1]!
+}

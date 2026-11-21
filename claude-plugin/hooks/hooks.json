@@ -1,0 +1,4 @@
+{
+  "description": "Inline Review: review-awaits indicator",
+  "modules": ["./register.js"]
+}

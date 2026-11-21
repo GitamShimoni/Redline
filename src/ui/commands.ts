@@ -1,0 +1,343 @@
+import * as vscode from 'vscode'
+import type { Hunk } from '../core/hunks'
+import { acceptFile, acceptHunk, rejectFile, rejectHunk } from '../review/actions'
+import type { FileReview, RepoFile } from '../review/model'
+import type { Doc, Outcome } from '../review/types'
+import { IndexContent } from './editorUi'
+import { anchorLine, nextTarget, type NavFile } from './plan'
+import type { ReviewStore } from './store'
+
+/** The Doc the actions use, over a VS Code document: edits go through WorkspaceEdit, so Cmd+Z undoes them. */
+export function vscodeDoc(doc: vscode.TextDocument): Doc {
+  return {
+    text: () => doc.getText(),
+    async replaceLines(start, endExclusive, lines) {
+      const end =
+        endExclusive < doc.lineCount ? new vscode.Position(endExclusive, 0) : doc.lineAt(doc.lineCount - 1).range.end
+      const edit = new vscode.WorkspaceEdit()
+      edit.replace(doc.uri, new vscode.Range(new vscode.Position(start, 0), end), lines.join(''))
+      if (!(await vscode.workspace.applyEdit(edit))) throw new Error('The editor refused the edit')
+    },
+    isDirty: () => doc.isDirty,
+    async save() {
+      await doc.save()
+    },
+  }
+}
+
+const toUri = (u: unknown): vscode.Uri | undefined =>
+  u instanceof vscode.Uri ? u : typeof u === 'string' ? vscode.Uri.parse(u) : undefined
+
+export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStore, log: vscode.OutputChannel): void {
+  const model = store.model
+
+  const report = (out: Outcome) => {
+    if (out.ok) return
+    if (out.reason === 'moved') vscode.window.setStatusBarMessage('$(info) ' + out.message, 3000)
+    else if (out.reason === 'error') {
+      log.appendLine(out.message)
+      void vscode.window.showErrorMessage('Inline Review: ' + out.message)
+    } else void vscode.window.showInformationMessage('Inline Review: ' + out.message)
+  }
+
+  const refreshAfter = async (root: string) => {
+    await store.refreshRepo(root)
+  }
+
+  /** The document and the change a hunk command is about: explicit args, or the change at the cursor. */
+  const target = async (
+    uriArg: unknown,
+    id: unknown,
+  ): Promise<{ doc: vscode.TextDocument; rev: FileReview; hunk: Hunk } | undefined> => {
+    const uri = toUri(uriArg) ?? vscode.window.activeTextEditor?.document.uri
+    if (!uri) return undefined
+    const doc = await vscode.workspace.openTextDocument(uri)
+    await store.refreshDoc(doc)
+    const rev = store.review(uri)
+    if (!rev) return undefined
+    let hunk = typeof id === 'string' ? rev.hunks.find((h) => h.id === id) : undefined
+    if (!hunk && typeof id !== 'string') {
+      const line = vscode.window.activeTextEditor?.selection.active.line ?? 0
+      hunk =
+        rev.hunks.find((h) => line >= h.newStart && line < h.newStart + Math.max(1, h.newLines.length)) ??
+        rev.hunks.find((h) => anchorLine(h, doc.lineCount) === line)
+    }
+    if (!hunk) {
+      vscode.window.setStatusBarMessage('$(info) No change here', 2500)
+      return undefined
+    }
+    return { doc, rev, hunk }
+  }
+
+  /** The repository a command is about: the active editor's, else the only one, else ask. */
+  const pickRoot = async (onlyActive: boolean): Promise<string | undefined> => {
+    const ed = vscode.window.activeTextEditor
+    const here = ed && model.locate(ed.document.uri.fsPath)?.root
+    const roots = model.roots().filter((r) => !onlyActive || model.isActive(r))
+    if (here && roots.includes(here)) return here
+    if (roots.length <= 1) return roots[0]
+    return vscode.window.showQuickPick(roots, { placeHolder: 'Which repository?' })
+  }
+
+  const fileArgs = async (arg: unknown): Promise<{ root: string; rel: string; uri: vscode.Uri } | undefined> => {
+    const uri =
+      toUri(arg) ??
+      (arg && typeof arg === 'object' && 'fsPath' in arg
+        ? vscode.Uri.file(String((arg as RepoFile).fsPath))
+        : undefined) ??
+      vscode.window.activeTextEditor?.document.uri
+    if (!uri) return undefined
+    const at = model.locate(uri.fsPath)
+    return at && model.isActive(at.root) ? { ...at, uri } : undefined
+  }
+
+  const openDocFor = (uri: vscode.Uri) =>
+    vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString())
+
+  const doAcceptFile = async (arg: unknown) => {
+    const f = await fileArgs(arg)
+    if (!f) return
+    const doc = openDocFor(f.uri)
+    const git = model.git(f.root)!
+    report(await acceptFile(git, f.rel, doc ? doc.getText() : undefined))
+    await refreshAfter(f.root)
+  }
+
+  const doRejectFile = async (arg: unknown, confirmed = false) => {
+    const f = await fileArgs(arg)
+    if (!f) return
+    const doc = openDocFor(f.uri)
+    const git = model.git(f.root)!
+    const out = await rejectFile(git, f.rel, doc ? vscodeDoc(doc) : undefined)
+    if (out.ok && out.deleteFile) {
+      const ok =
+        confirmed ||
+        (await vscode.window.showWarningMessage(
+          `Delete new file ${f.rel}?`,
+          { modal: true, detail: 'You can undo this with Cmd+Z / Ctrl+Z.' },
+          'Delete',
+        )) === 'Delete'
+      if (!ok) return
+      const edit = new vscode.WorkspaceEdit()
+      edit.deleteFile(f.uri, { ignoreIfNotExists: true })
+      await vscode.workspace.applyEdit(edit)
+    } else report(out)
+    await refreshAfter(f.root)
+  }
+
+  const start = async (rootArg?: string) => {
+    const root = rootArg ?? (await pickRoot(false))
+    if (!root) return void vscode.window.showInformationMessage('Inline Review: no git repository in this workspace.')
+    const pending = await model.git(root)!.pending()
+    const name = vscode.workspace.asRelativePath(root, false) || root
+    if (pending.length) {
+      const go = await vscode.window.showWarningMessage(
+        `Start review in ${name}?`,
+        {
+          modal: true,
+          detail: `Your ${pending.length} current uncommitted file${pending.length === 1 ? '' : 's'} will be staged as the starting point. From then on, every unstaged change shows up for review.`,
+        },
+        'Start review',
+      )
+      if (go !== 'Start review') return
+    }
+    await model.start(root)
+    await store.refreshRepo(root)
+    vscode.window.setStatusBarMessage('$(check) Inline Review is on in ' + name, 3000)
+  }
+
+  const navFiles = async (): Promise<Array<NavFile & { uri: vscode.Uri }>> => {
+    const out: Array<NavFile & { uri: vscode.Uri }> = []
+    for (const f of model.pendingFiles()) {
+      const uri = vscode.Uri.file(f.fsPath)
+      if (f.status === 'deleted' || f.binary || f.status === 'conflict') {
+        out.push({ key: uri.toString(), lines: [], uri })
+        continue
+      }
+      try {
+        const doc = await vscode.workspace.openTextDocument(uri)
+        await store.refreshDoc(doc)
+        out.push({
+          key: uri.toString(),
+          lines: (store.review(uri)?.hunks ?? []).map((h) => anchorLine(h, doc.lineCount)),
+          uri,
+        })
+      } catch {
+        out.push({ key: uri.toString(), lines: [], uri })
+      }
+    }
+    return out
+  }
+
+  const go = async (dir: 1 | -1) => {
+    const files = await navFiles()
+    const ed = vscode.window.activeTextEditor
+    const t = nextTarget(files, ed ? { key: ed.document.uri.toString(), line: ed.selection.active.line } : null, dir)
+    if (!t) return
+    const file = files.find((f) => f.key === t.key)!
+    const deleted =
+      model.pendingFiles().find((p) => vscode.Uri.file(p.fsPath).toString() === t.key)?.status === 'deleted'
+    if (deleted) return showList()
+    const editor = await vscode.window.showTextDocument(file.uri, { preview: false })
+    const pos = new vscode.Position(t.line, 0)
+    editor.selection = new vscode.Selection(pos, pos)
+    editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+  }
+
+  const showList = async () => {
+    type Item = vscode.QuickPickItem & { file?: RepoFile; action?: 'acceptAll' | 'rejectAll' }
+    const btn = (icon: string, tooltip: string) => ({ iconPath: new vscode.ThemeIcon(icon), tooltip })
+    const accept = btn('check', 'Accept file')
+    const reject = btn('close', 'Reject file')
+    const diff = btn('diff', 'Full diff')
+    const files = model.pendingFiles()
+    if (!files.length) return void vscode.window.showInformationMessage('Inline Review: nothing to review.')
+    const qp = vscode.window.createQuickPick<Item>()
+    qp.placeholder = 'Changes to review'
+    qp.items = [
+      { label: '$(check-all) Accept all', action: 'acceptAll' },
+      { label: '$(discard) Reject all', action: 'rejectAll' },
+      { label: '', kind: vscode.QuickPickItemKind.Separator },
+      ...files.map((f) => ({
+        label: f.rel,
+        description:
+          f.status === 'added'
+            ? 'new'
+            : f.status === 'deleted'
+              ? 'deleted'
+              : f.status === 'conflict'
+                ? 'conflict'
+                : f.binary
+                  ? 'binary'
+                  : `+${f.added} −${f.removed}`,
+        file: f,
+        buttons: f.status === 'conflict' ? [] : [accept, reject, diff],
+      })),
+    ]
+    qp.onDidTriggerItemButton(async (e) => {
+      const f = e.item.file
+      if (!f) return
+      if (e.button === accept) await doAcceptFile(f)
+      else if (e.button === reject) await doRejectFile(f)
+      else await fullDiff(vscode.Uri.file(f.fsPath))
+      qp.hide()
+    })
+    qp.onDidAccept(async () => {
+      const it = qp.selectedItems[0]
+      qp.hide()
+      if (!it) return
+      if (it.action === 'acceptAll') return acceptAll()
+      if (it.action === 'rejectAll') return rejectAll()
+      if (!it.file) return
+      if (it.file.status === 'deleted') return fullDiff(vscode.Uri.file(it.file.fsPath))
+      await vscode.window.showTextDocument(vscode.Uri.file(it.file.fsPath), { preview: false })
+      const rev = store.review(vscode.Uri.file(it.file.fsPath))
+      const first = rev?.hunks[0]
+      const ed = vscode.window.activeTextEditor
+      if (first && ed) {
+        const pos = new vscode.Position(anchorLine(first, ed.document.lineCount), 0)
+        ed.selection = new vscode.Selection(pos, pos)
+        ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter)
+      }
+    })
+    qp.onDidHide(() => qp.dispose())
+    qp.show()
+  }
+
+  const acceptAll = async () => {
+    const files = model.pendingFiles().filter((f) => f.status !== 'conflict')
+    for (const f of files) await acceptFile(model.git(f.root)!, f.rel, openDocFor(vscode.Uri.file(f.fsPath))?.getText())
+    for (const r of new Set(files.map((f) => f.root))) await refreshAfter(r)
+  }
+
+  const rejectAll = async () => {
+    const files = model.pendingFiles().filter((f) => f.status !== 'conflict')
+    if (!files.length) return
+    const ok = await vscode.window.showWarningMessage(
+      `Reject all changes in ${files.length} file${files.length === 1 ? '' : 's'}?`,
+      { modal: true, detail: 'Every file goes back to its accepted (staged) version. New files are deleted.' },
+      'Reject all',
+    )
+    if (ok !== 'Reject all') return
+    for (const f of files) await doRejectFile(f, true)
+  }
+
+  const fullDiff = async (arg?: unknown) => {
+    const uri = toUri(arg) ?? vscode.window.activeTextEditor?.document.uri
+    const at = uri && model.locate(uri.fsPath)
+    if (!uri || !at) return
+    const left = IndexContent.uri(at.root, at.rel, uri.fsPath)
+    const exists = await vscode.workspace.fs.stat(uri).then(
+      () => true,
+      () => false,
+    )
+    const name = at.rel.split('/').pop()
+    if (!exists) return void vscode.window.showTextDocument(left, { preview: true })
+    await vscode.commands.executeCommand('vscode.diff', left, uri, `${name} (accepted ↔ pending)`, { preview: true })
+  }
+
+  const showInline = async (uriArg: unknown, id: unknown) => {
+    const t = await target(uriArg, id)
+    if (!t) return
+    const ed = await vscode.window.showTextDocument(t.doc, { preview: false })
+    // The built-in quick-diff peek shows the next change after the cursor, against the staged version
+    const line = t.hunk.newStart === 0 ? t.doc.lineCount - 1 : t.hunk.newStart - 1
+    const pos = new vscode.Position(Math.max(0, line), 0)
+    ed.selection = new vscode.Selection(pos, pos)
+    try {
+      await vscode.commands.executeCommand('editor.action.dirtydiff.next')
+    } catch (err) {
+      log.appendLine('Show inline fell back to the hover: ' + String(err))
+      const at = new vscode.Position(anchorLine(t.hunk, t.doc.lineCount), 0)
+      ed.selection = new vscode.Selection(at, at)
+      await vscode.commands.executeCommand('editor.action.showHover')
+    }
+  }
+
+  const reg = (id: string, fn: (...args: unknown[]) => unknown) =>
+    ctx.subscriptions.push(
+      vscode.commands.registerCommand(id, async (...args: unknown[]) => {
+        try {
+          await fn(...args)
+        } catch (err) {
+          log.appendLine(id + ': ' + String(err))
+          void vscode.window.showErrorMessage('Inline Review: ' + (err instanceof Error ? err.message : String(err)))
+        }
+      }),
+    )
+
+  reg('inlineReview.start', () => start())
+  reg('inlineReview.stop', async () => {
+    const root = await pickRoot(true)
+    if (!root) return
+    await model.stop(root)
+    await store.refreshRepo(root)
+  })
+  reg('inlineReview.acceptBaseline', async () => {
+    const root = await pickRoot(true)
+    if (root) await start(root)
+  })
+  reg('inlineReview.acceptHunk', async (u, id) => {
+    const t = await target(u, id)
+    if (!t) return
+    report(await acceptHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id))
+    await refreshAfter(t.rev.root)
+  })
+  reg('inlineReview.rejectHunk', async (u, id) => {
+    const t = await target(u, id)
+    if (!t) return
+    if (t.rev.status === 'added' && t.hunk.newStart === 0 && t.hunk.newLines.length === t.doc.lineCount)
+      return doRejectFile(t.doc.uri)
+    report(await rejectHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id))
+    await refreshAfter(t.rev.root)
+  })
+  reg('inlineReview.acceptFile', (u) => doAcceptFile(u))
+  reg('inlineReview.rejectFile', (u) => doRejectFile(u))
+  reg('inlineReview.acceptAll', acceptAll)
+  reg('inlineReview.rejectAll', rejectAll)
+  reg('inlineReview.next', () => go(1))
+  reg('inlineReview.prev', () => go(-1))
+  reg('inlineReview.list', showList)
+  reg('inlineReview.fullDiff', (u) => fullDiff(u))
+  reg('inlineReview.showInline', (u, id) => showInline(u, id))
+}
