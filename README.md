@@ -62,7 +62,7 @@ Without it, everything still works with the text buttons ("classic"). Set `inlin
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.6.0.vsix      # VS Code
+code --install-extension inline-review-0.7.0.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.

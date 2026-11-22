@@ -179,12 +179,12 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   /** Counters, and for a reject a note so Claude doesn't redo it (delivered with the next prompt). */
-  const recordOutcome = async (root: string, key: StatKey, note?: string) => {
+  const recordOutcome = async (root: string, key: StatKey, note?: string, sessionId?: string | null) => {
     try {
       const dir = await model.git(root)?.irDir()
       if (!dir) return
       await bumpStat(dir, key)
-      if (note) await appendInbox(dir, { kind: 'note', text: note })
+      if (note) await appendInbox(dir, { kind: 'note', text: note, ...(sessionId ? { sessionId } : {}) })
     } catch (err) {
       log.appendLine('Recording the outcome: ' + String(err))
     }
@@ -206,6 +206,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (!f) return
     const doc = openDocFor(f.uri)
     const git = model.git(f.root)!
+    const writer = await store.writerOf(f.root, f.uri.fsPath, [])
     const out = await rejectFile(git, f.rel, doc ? vscodeDoc(doc) : undefined)
     if (out.ok && out.deleteFile) {
       const ok =
@@ -222,7 +223,12 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     } else report(out)
     // Only after the delete was confirmed: a cancelled reject must not tell Claude it was rejected
     if (out.ok)
-      await recordOutcome(f.root, 'rejected', `the whole of \`${f.rel}\` (it was reset to the accepted version)`)
+      await recordOutcome(
+        f.root,
+        'rejected',
+        `the whole of \`${f.rel}\` (it was reset to the accepted version)`,
+        writer,
+      )
     await refreshAfter(f.root)
   }
 
@@ -451,12 +457,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const first = stripEol(t.hunk.newLines[0] ?? t.hunk.oldLines[0] ?? '')
       .trim()
       .slice(0, 80)
+    // Who wrote it, read before the reject changes the file: the note goes to that session only
+    const writer = await store.writerOf(t.rev.root, t.doc.uri.fsPath, t.hunk.newLines.map(stripEol))
     const out = await rejectHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
     if (out.ok)
       await recordOutcome(
         t.rev.root,
         'rejected',
         `\`${t.rev.rel}\` line ${t.hunk.newStart + 1} (${first || 'a removal'})`,
+        writer,
       )
     report(out)
     await refreshAfter(t.rev.root)

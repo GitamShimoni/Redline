@@ -8,7 +8,7 @@ import { makeRepo } from '../helpers'
 type Handler = ($: unknown, e: Record<string, unknown>, next: (e: unknown) => unknown) => unknown
 
 /** A fake Claude Code host: real git and files, recorded prompts and toasts. */
-async function host(home: string, cwd: string) {
+async function host(home: string, cwd: string, sessionId = 'sess-1') {
   const mod = await import('../../claude-plugin/hooks/register.js?' + Math.random())
   const handlers: Array<{ name: string; filter?: Record<string, unknown>; fn: Handler }> = []
   mod.register((name: string, a: unknown, b?: unknown) => {
@@ -34,7 +34,7 @@ async function host(home: string, cwd: string) {
       write: async (p: string, t: string) => writeFileSync(p, t),
     },
     session: {
-      id: async () => 'sess-1',
+      id: async () => sessionId,
       messages: async () => [{ role: 'assistant', content: [{ type: 'text', text: 'Adding the helper.' }] }],
     },
     clock: { after: (_ms: number, fn: () => Promise<void>) => timers.push(fn) },
@@ -209,5 +209,54 @@ describe('the kill switch', () => {
     writeFileSync(path.join(wt, 'a.txt'), 'changed\n')
     await h.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'changed' })
     expect(existsSync(path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review', 'active'))).toBe(false)
+  })
+})
+
+describe('two sessions in one worktree', () => {
+  it('each session is held only for its own changes, and gets only its own messages', async () => {
+    const { home, r, wt } = setup()
+    const a = await host(home, r.root, 'A')
+    const b = await host(home, r.root, 'B')
+    await a.fire('session.start', {})
+    await b.fire('session.start', {})
+    writeFileSync(path.join(wt, 'a.txt'), 'by A\n')
+    await a.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'by A' })
+    writeFileSync(path.join(wt, 'b.txt'), 'by B\n')
+    await b.fire('tool.call', { tool: 'Write', file_path: path.join(wt, 'b.txt'), content: 'by B' })
+    const commit = { tool: 'Bash', command: `git -C ${wt} commit -m x` }
+    // B's own file is pending: B's commit is held
+    expect(((await b.fire('tool.call', commit)) as { deny?: string }).deny).toContain('1 file pending')
+    // The user accepts B's file: B may commit, although A's change is still pending
+    execFileSync('git', ['-C', wt, 'add', 'b.txt'])
+    expect(((await b.fire('tool.call', commit)) as { deny?: string }).deny).toBeUndefined()
+    // …but B may not stage everything (that would accept A's change unreviewed)
+    expect(
+      ((await b.fire('tool.call', { tool: 'Bash', command: `git -C ${wt} add -A` })) as { deny?: string }).deny,
+    ).toContain('pending')
+    // A is still held for its own change
+    expect(((await a.fire('tool.call', commit)) as { deny?: string }).deny).toContain('1 file pending')
+
+    // Messages addressed to one session reach only that session
+    const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
+    appendFileSync(
+      path.join(ir, 'inbox.jsonl'),
+      JSON.stringify({ id: 'f1', ts: 1, kind: 'fix', text: 'fix for A', sessionId: 'A' }) + '\n',
+    )
+    appendFileSync(
+      path.join(ir, 'inbox.jsonl'),
+      JSON.stringify({ id: 'n1', ts: 2, kind: 'note', text: 'note for B', sessionId: 'B' }) + '\n',
+    )
+    await b.tick()
+    expect(b.submitted).toEqual([])
+    await a.tick()
+    expect(a.submitted).toHaveLength(1)
+    expect(a.submitted[0]).toContain('fix for A')
+    expect(((await a.fire('prompt.submit', { text: 'x' })) as { context?: string[] }).context).toBeUndefined()
+    expect(((await b.fire('prompt.submit', { text: 'y' })) as { context?: string[] }).context?.[0]).toContain(
+      'note for B',
+    )
+    // the registry remembers both sessions
+    const reg = JSON.parse(readFileSync(path.join(home, '.claude/inline-review/registry.json'), 'utf8'))
+    expect(reg.worktrees[0].sessions.sort()).toEqual(['A', 'B'])
   })
 })

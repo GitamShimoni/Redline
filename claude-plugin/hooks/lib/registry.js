@@ -15,8 +15,16 @@ export function parseRegistry(text) {
 export function upsertWorktree(reg, entry) {
   const list = reg.worktrees.slice()
   const i = list.findIndex((w) => w.path === entry.path)
+  const sessions = (old, add) => [
+    ...new Set([...(old || []), ...(add || []), ...(entry.sessionId ? [entry.sessionId] : [])]),
+  ]
   if (i >= 0) {
-    list[i] = { ...list[i], ...entry, color: list[i].color || entry.color }
+    list[i] = {
+      ...list[i],
+      ...entry,
+      color: list[i].color || entry.color,
+      sessions: sessions(list[i].sessions, entry.sessions),
+    }
   } else {
     const color =
       entry.color ||
@@ -24,7 +32,7 @@ export function upsertWorktree(reg, entry) {
         entry.path,
         list.map((w) => w.color),
       )
-    list.push({ addedAt: Date.now(), ...entry, color })
+    list.push({ addedAt: Date.now(), ...entry, color, sessions: sessions([], entry.sessions) })
   }
   return { worktrees: list }
 }

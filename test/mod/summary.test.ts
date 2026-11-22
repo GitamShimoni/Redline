@@ -4,8 +4,8 @@ import { bandText, firstChangedLine, resolveGitPath, summarize } from '../../cla
 describe('mod summary', () => {
   it('counts files from numstat and untracked, binary once', () => {
     const s = summarize('3\t1\tb.ts\0-\t-\timg.png\0', 'a/new.ts\0')
-    expect(s).toEqual({ files: 3, added: 3, removed: 1, first: 'a/new.ts' })
-    expect(summarize('', '')).toEqual({ files: 0, added: 0, removed: 0, first: null })
+    expect(s).toEqual({ files: 3, added: 3, removed: 1, first: 'a/new.ts', paths: ['a/new.ts', 'b.ts', 'img.png'] })
+    expect(summarize('', '')).toEqual({ files: 0, added: 0, removed: 0, first: null, paths: [] })
   })
   it('says files and lines, singular and plural', () => {
     expect(bandText({ files: 1, added: 0, removed: 0 })).toBe('1 file to review in your editor')

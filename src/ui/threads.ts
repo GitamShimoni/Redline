@@ -169,7 +169,10 @@ export class Threads implements vscode.Disposable {
     let why: { prompt?: string; reasoning?: string } | null = null
     const git = this.store.model.git(l.root)
     if (git && c.hunk) why = matchWhy(await readWhy(await git.irDir()), doc.uri.fsPath, c.hunk.newLines.map(stripEol))
-    const session = this.store.lastSession(l.root)
+    // Ask the session that wrote this change (it knows why); otherwise the newest one in the worktree
+    const writer = (why as { sessionId?: string } | null)?.sessionId
+    const session =
+      (writer && this.store.sessions.find((b) => b.sessionId === writer)) || this.store.lastSession(l.root)
     const prompt = buildAskPrompt({
       worktree: l.root,
       file: c.rel,
@@ -194,7 +197,9 @@ export class Threads implements vscode.Disposable {
     if (!git) return
     const dir = await git.irDir()
     this.push(l, 'You (fix)', reply.text)
-    const live = this.store.liveSession(l.root)
+    // The fix goes to the session that wrote this change, when it's still running; else any live session there
+    const writer = c.hunk ? await this.store.writerOf(l.root, doc.uri.fsPath, c.hunk.newLines.map(stripEol)) : null
+    const live = this.store.liveBeat(writer) ?? this.store.liveSession(l.root)
     if (!live) {
       l.saved.fixes.push({ id: '', ts: Date.now(), state: 'no-session' })
       this.push(l, 'Inline Review', this.noSessionText(l.root))
@@ -207,6 +212,7 @@ export class Threads implements vscode.Disposable {
       file: c.rel,
       lines: c.lines,
       threadId: l.saved.id,
+      sessionId: live.sessionId,
     })
     l.saved.fixes.push({ id: msg.id, ts: msg.ts, state: 'queued' })
     this.push(

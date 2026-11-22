@@ -21,7 +21,7 @@ export function summarize(numstat, untracked) {
   }
   for (const rel of untracked.split('\0').filter(Boolean)) paths.add(rel)
   const sorted = [...paths].sort()
-  return { files: sorted.length, added, removed, first: sorted[0] ?? null }
+  return { files: sorted.length, added, removed, first: sorted[0] ?? null, paths: sorted }
 }
 
 /** "◇ 3 files to review · +12 −4" */

@@ -131,6 +131,8 @@ export interface InboxMessage {
   base?: string
   worktree?: string
   threadId?: string
+  /** The session this is for; the Claude plugin of every other session ignores it. */
+  sessionId?: string
 }
 
 export async function appendInbox(irDir: string, msg: Omit<InboxMessage, 'id' | 'ts'>): Promise<InboxMessage> {

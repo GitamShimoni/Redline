@@ -2,11 +2,14 @@ import * as vscode from 'vscode'
 import * as path from 'node:path'
 import { assignColor, paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
 import { LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
+import { newestWriter } from '../../claude-plugin/hooks/lib/sessions.js'
+import { matchWhy } from '../../claude-plugin/hooks/lib/why.js'
 import { GitRaw } from '../git/git'
 import { FILES } from '../../claude-plugin/hooks/lib/paths.js'
 import {
   readText,
   readRegistry,
+  readWhy,
   readSessions,
   readUsage,
   userPath,
@@ -85,6 +88,32 @@ export class ReviewStore implements vscode.Disposable {
     return this.sessions
       .filter((b) => now - b.ts < LIVE_SESSION_MS && (b.worktrees ?? []).includes(root))
       .sort((a, b) => b.ts - a.ts)[0]
+  }
+
+  /** A session's latest heartbeat, if it is still live. */
+  liveBeat(sessionId: string | null | undefined): SessionBeat | undefined {
+    if (!sessionId) return undefined
+    const b = this.sessions.find((x) => x.sessionId === sessionId)
+    return b && Date.now() - b.ts < LIVE_SESSION_MS ? b : undefined
+  }
+
+  /** The session that wrote this change (from the why records), or null when it wasn't Claude. */
+  async writerOf(root: string, fsPath: string, addedLines: string[]): Promise<string | null> {
+    const git = this.model.git(root)
+    if (!git) return null
+    const rec = matchWhy(await readWhy(await git.irDir()), fsPath, addedLines) as { sessionId?: string | null } | null
+    return rec?.sessionId ?? null
+  }
+
+  /** The session to hand worktree-wide work to (Open PR): the newest live writer there, else any live session there. */
+  async sessionForWorktree(root: string): Promise<SessionBeat | undefined> {
+    const git = this.model.git(root)
+    if (git) {
+      const live = new Set(this.sessions.filter((b) => this.liveBeat(b.sessionId)).map((b) => b.sessionId))
+      const sid = newestWriter(await readWhy(await git.irDir()), live) as string | null
+      if (sid) return this.liveBeat(sid)
+    }
+    return this.liveSession(root)
   }
 
   /** The newest session known for this worktree, live or not (for --resume). */

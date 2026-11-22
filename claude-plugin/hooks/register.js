@@ -18,6 +18,7 @@ import { paletteEntry } from './lib/colors.js'
 import { FILES, WT_FILES, basename, dirname, resolvePath, userDir } from './lib/paths.js'
 import { workspaceJson } from './lib/workspace.js'
 import { usageText } from './lib/usage.js'
+import { filesBy, isForMe, isShipping, pendingBy } from './lib/sessions.js'
 
 const POLL_MS = 2000
 const HEARTBEAT_MS = 60_000
@@ -174,6 +175,7 @@ async function registerWorktree($, wt) {
       name: basename(wt.root),
       branch: branch && branch !== 'HEAD' ? branch : undefined,
       sessionId: S.sessionId || undefined,
+      sessions: S.sessionId ? [S.sessionId] : [],
     }),
   )
   await writeWorkspace($, reg)
@@ -186,6 +188,20 @@ async function writeWorkspace($, reg) {
   await writeFile($, userDir(S.home) + '/' + FILES.workspace, JSON.stringify(workspaceJson(live), null, 2))
 }
 
+/** The pending files in a worktree that THIS session wrote (from its why records), not other sessions'. */
+async function myPendingIn($, wt) {
+  const p = S.pending.get(wt.root) || (await pendingOf($, wt))
+  const mine = filesBy(parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.why)), S.sessionId)
+  return pendingBy(p.paths || [], wt.root, mine)
+}
+
+/** The worktree's last owner in the registry (for messages from older editors that name no session). */
+async function ownerOf($, root) {
+  const reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
+  const e = reg.worktrees.find((w) => w.path === root)
+  return e ? e.sessionId : null
+}
+
 async function pendingOf($, wt) {
   const [numstat, untracked] = await Promise.all([
     run($, ['git', '-C', wt.root, 'diff', '--numstat', '-z']),
@@ -196,10 +212,11 @@ async function pendingOf($, wt) {
   return s
 }
 
-/** The worktrees this session works in: edited here, or registered to this session. */
+/** The worktrees this session works in: edited here, or listed with this session in the registry. */
 async function myWorktrees($) {
   const reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
-  for (const e of reg.worktrees) if (S.sessionId && e.sessionId === S.sessionId) S.mine.add(e.path)
+  for (const e of reg.worktrees)
+    if (S.sessionId && (e.sessionId === S.sessionId || (e.sessions || []).includes(S.sessionId))) S.mine.add(e.path)
   const out = []
   for (const root of S.mine) {
     const wt = await worktreeOf($, root)
@@ -263,7 +280,10 @@ async function deliverInbox($) {
   for (const wt of await myWorktrees($)) {
     const inbox = parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.inbox))
     const outbox = parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.outbox))
-    const next = undelivered(inbox, outbox).find((m) => m.kind === 'fix' || m.kind === 'pr')
+    const owner = await ownerOf($, wt.root)
+    const next = undelivered(inbox, outbox).find(
+      (m) => (m.kind === 'fix' || m.kind === 'pr') && isForMe(m, S.sessionId, owner),
+    )
     if (!next) continue
     await appendLine($, wt.irDir + '/' + WT_FILES.outbox, { id: next.id, ts: Date.now(), status: 'sent' })
     S.busy = true
@@ -291,7 +311,8 @@ async function takeNotes($) {
   for (const wt of await myWorktrees($)) {
     const inbox = parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.inbox))
     const outbox = parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.outbox))
-    for (const n of undelivered(inbox, outbox).filter((m) => m.kind === 'note')) {
+    const owner = await ownerOf($, wt.root)
+    for (const n of undelivered(inbox, outbox).filter((m) => m.kind === 'note' && isForMe(m, S.sessionId, owner))) {
       notes.push(n)
       await appendLine($, wt.irDir + '/' + WT_FILES.outbox, { id: n.id, ts: Date.now(), status: 'noted' })
     }
@@ -417,8 +438,12 @@ async function gate($, e) {
     if (!wt || !(await refreshActive($, wt))) continue
     const p = await pendingOf($, wt)
     if (!p.files) continue
+    // Committing / pushing ships only what's staged: another session's pending work doesn't block this one.
+    // Staging commands (add, stash, reset…) touch everyone's changes, so any pending change holds them.
+    const n = isShipping(held) && S.sessionId ? (await myPendingIn($, wt)).length : p.files
+    if (!n) continue
     $.ui.invalidate('ui.render')
-    return { deny: gateMessage(p.files, held) }
+    return { deny: gateMessage(n, held) }
   }
   return null
 }
@@ -483,9 +508,12 @@ async function band($, e) {
   let files = 0
   for (const [root, s] of S.pending) {
     if (!s.files || !S.mine.has(root)) continue
+    const wt = await worktreeOf($, root)
+    const n = wt && S.sessionId ? (await myPendingIn($, wt)).length : s.files
+    if (!n) continue
     const entry = reg.worktrees.find((w) => w.path === root)
-    parts.push(paletteEntry(entry && entry.color).emoji + ' ' + basename(root) + ' ' + s.files)
-    files += s.files
+    parts.push(paletteEntry(entry && entry.color).emoji + ' ' + basename(root) + ' ' + n)
+    files += n
   }
   const u = S.usage
   const usage = u ? (u.contextPct != null ? 'ctx ' + Math.round(u.contextPct) + '% · ' : '') + usageText(u) : ''
@@ -585,7 +613,12 @@ export function register(on) {
       if (await isOff($)) return result
       await heartbeat($)
       await refresh($)
-      const files = [...S.pending.entries()].filter(([r]) => S.mine.has(r)).reduce((n, [, s]) => n + s.files, 0)
+      let files = 0
+      for (const root of S.mine) {
+        const wt = await worktreeOf($, root)
+        if (wt && wt.active)
+          files += S.sessionId ? (await myPendingIn($, wt)).length : (S.pending.get(root) || { files: 0 }).files
+      }
       if (files && !e.isAborted) $.ui.toast(`${files} file${files === 1 ? '' : 's'} to review in your editor`)
     } catch (err) {
       logError($, 'after the turn', err)

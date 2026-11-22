@@ -194,7 +194,10 @@ export function registerCockpit(
   reg('inlineReview.startSession', async (arg) => {
     const root = await rootFor(arg, false)
     if (!root) return
-    const last = store.lastSession(root)
+    const last =
+      typeof arg === 'object' && arg && 'sessionId' in arg
+        ? store.sessions.find((b) => b.sessionId === (arg as { sessionId: string }).sessionId)
+        : store.lastSession(root)
     const term = vscode.window.createTerminal({ name: 'Claude · ' + store.labelOf(root), cwd: last?.cwd || root })
     term.show()
     term.sendText(last ? `claude --resume ${last.sessionId}` : 'claude')
@@ -224,9 +227,15 @@ export function registerCockpit(
     )
     if (!base) return
     const dir = await git.irDir()
-    const live = store.liveSession(root)
+    const live = await store.sessionForWorktree(root)
     if (live) {
-      await appendInbox(dir, { kind: 'pr', text: '', base: base.base, worktree: path.basename(root) })
+      await appendInbox(dir, {
+        kind: 'pr',
+        text: '',
+        base: base.base,
+        worktree: path.basename(root),
+        sessionId: live.sessionId,
+      })
       await bumpStat(dir, 'prs')
       void vscode.window.showInformationMessage(
         `Asked Claude (${store.labelOf(root)}) to commit what you accepted, push, and open the PR to ${base.base}.` +
