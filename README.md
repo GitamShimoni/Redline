@@ -52,7 +52,7 @@ Run **Inline Review: Set up usage tracking** once. It adds a status-line script 
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.4.7.vsix      # VS Code
+code --install-extension inline-review-0.5.0.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.
@@ -68,10 +68,13 @@ claude plugin install inline-review@inline-review
 
 Then run `/reload-plugins` in open sessions (or `claude plugin marketplace update inline-review` first, when updating). `/inline-review` shows what's pending per worktree, `/inline-review open` opens the review window, `/inline-review editor cursor` makes it open in Cursor (the default is `code`), and `/inline-review gate off|on` controls the gate. It needs a Claude Code version that supports mods (2.1.287+), like Overwatch.
 
-## Turn it off
+## Turn it off (kill switch)
 
-- In one repo: **Inline Review: Stop review here**. Git isn't touched.
-- Everywhere: set `inlineReview.enabled` to `false`.
-- The Claude Code indicator: `claude plugin disable inline-review@inline-review`.
+One switch turns Inline Review off **everywhere at once**: the editor (no colors, buttons, bars, sidebar data) and Claude (no gate, no band, no auto-review, no recording). Flip it from either side:
 
-Settings: `inlineReview.codeLens` (the buttons above each change), `inlineReview.autoAdvance`, `inlineReview.ghostText`, `inlineReview.maxFileSizeKB` (1024).
+- **In Claude:** `/inline-review off`, and `/inline-review on` to bring it back.
+- **In Cursor / VS Code:** the ⏻ button at the top of the Inline Review sidebar, the command **Inline Review: Turn off everywhere**, or **⌥⌘⇧O** (Ctrl+Alt+Shift+O) to toggle. While it's off, the status bar shows `⏻ Inline Review off`; click it to turn it back on.
+
+It's a file, `~/.claude/inline-review/off`, so both sides see the same switch. Turning it off never touches git or your files.
+
+Finer-grained: **Stop review here** (one repo), `/inline-review gate off` (just the gate, for one session), the `inlineReview.enabled` setting (editor only).

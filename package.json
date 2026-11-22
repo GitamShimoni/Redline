@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.4.7",
+  "version": "0.5.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -230,6 +230,23 @@
         "command": "inlineReview.why",
         "title": "Why was this changed?",
         "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.turnOff",
+        "title": "Turn off everywhere (editor and Claude)",
+        "category": "Inline Review",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "inlineReview.turnOn",
+        "title": "Turn on again",
+        "category": "Inline Review",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "inlineReview.toggle",
+        "title": "Turn on / off",
+        "category": "Inline Review"
       }
     ],
     "menus": {
@@ -294,6 +311,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "inlineReview.turnOff",
+          "when": "view == inlineReview.sessions",
+          "group": "navigation@0"
+        },
         {
           "command": "inlineReview.openReviewWindow",
           "when": "view == inlineReview.sessions",
@@ -400,6 +422,11 @@
         "key": "ctrl+alt+r",
         "mac": "alt+cmd+r",
         "when": "inlineReview.hasPending"
+      },
+      {
+        "command": "inlineReview.toggle",
+        "key": "ctrl+alt+shift+o",
+        "mac": "alt+cmd+shift+o"
       }
     ],
     "colors": [

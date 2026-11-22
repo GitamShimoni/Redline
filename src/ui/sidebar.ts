@@ -21,7 +21,7 @@ import {
   type RepoWorktrees,
   type SessionInput,
 } from './sidebarModel'
-import type { ReviewStore } from './store'
+import { enabled, type ReviewStore } from './store'
 
 const GH_MS = 2 * 60 * 1000
 const GH_BACKOFF_MS = 10 * 60 * 1000
@@ -95,6 +95,7 @@ export class Sidebar implements vscode.Disposable {
   }
 
   private async drawSessions(): Promise<void> {
+    if (!enabled()) return this.drawOff()
     const items: SessionInput[] = []
     const files = this.store.model.pendingFiles()
     for (const e of this.store.registry.worktrees) {
@@ -121,6 +122,7 @@ export class Sidebar implements vscode.Disposable {
 
   private async loadNow(): Promise<void> {
     clearTimeout(this.ghTimer)
+    if (!enabled()) return this.drawOff()
     let failed = false
     try {
       const repos = new Set<string>()
@@ -147,7 +149,24 @@ export class Sidebar implements vscode.Disposable {
     }
   }
 
+  /** While the kill switch is on: one row in each view, to turn it back on. */
+  private drawOff(): void {
+    const off: Node[] = [
+      {
+        id: 'off',
+        label: 'Inline Review is off',
+        description: 'click to turn it on',
+        icon: 'debug-disconnect',
+        command: { command: 'inlineReview.turnOn', args: [] },
+      },
+    ]
+    this.sessions.set(off)
+    this.prs.set(off.map((n) => ({ ...n, id: 'off-p' })))
+    this.worktrees.set(off.map((n) => ({ ...n, id: 'off-w' })))
+  }
+
   private drawRepos(): void {
+    if (!enabled()) return this.drawOff()
     const prInput: RepoPrs[] = this.repoData.map((d) => ({
       repo: d.repo,
       name: d.name,

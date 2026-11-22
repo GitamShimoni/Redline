@@ -5,7 +5,7 @@ import { matchWhy } from '../../claude-plugin/hooks/lib/why.js'
 import { stripEol } from '../core/text'
 import { readWhy } from '../review/files'
 import { anchorLine, fileLabel, hoverMarkdown, hunkCovers, planDecorations, positionLabel, type WhyInfo } from './plan'
-import { config, type ReviewStore } from './store'
+import { config, enabled, isKilled, type ReviewStore } from './store'
 
 const color = (id: string) => new vscode.ThemeColor(id)
 const rgba = (rgb: number[], a: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`
@@ -188,7 +188,7 @@ export class ReviewBar implements vscode.Disposable {
         else this.items[i]!.hide()
       }
     }
-    if (!config().get<boolean>('enabled', true)) return show(false, 0, 8)
+    if (!enabled()) return show(false, 0, 8)
     const files = this.store.model.pendingFiles()
     const keys = files.map((f) => vscode.Uri.file(f.fsPath).toString())
     const ed = vscode.window.activeTextEditor
@@ -301,7 +301,14 @@ export class StatusBar implements vscode.Disposable {
 
   update(): void {
     const roots = this.store.model.roots()
-    if (!config().get('enabled', true) || !roots.length) return this.item.hide()
+    if (isKilled()) {
+      this.item.text = '⏻ Inline Review off'
+      this.item.tooltip = 'Inline Review is turned off everywhere (editor and Claude). Click to turn it back on.'
+      this.item.command = 'inlineReview.turnOn'
+      this.item.color = new vscode.ThemeColor('descriptionForeground')
+      return this.item.show()
+    }
+    if (!enabled() || !roots.length) return this.item.hide()
     const files = this.store.model.pendingFiles()
     const off = this.offHere() ?? (!roots.some((r) => this.store.model.isActive(r)) ? roots[0] : undefined)
     if (off) {

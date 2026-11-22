@@ -3,7 +3,9 @@ import * as path from 'node:path'
 import { assignColor, paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
 import { LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
 import { GitRaw } from '../git/git'
+import { FILES } from '../../claude-plugin/hooks/lib/paths.js'
 import {
+  readText,
   readRegistry,
   readSessions,
   readUsage,
@@ -34,7 +36,10 @@ export function changeSignature(...parts: unknown[]): string {
 }
 
 export const config = () => vscode.workspace.getConfiguration('inlineReview')
-export const enabled = () => config().get<boolean>('enabled', true)
+/** The kill switch (~/.claude/inline-review/off), shared with the Claude plugin. Set by the store. */
+let killed = false
+export const isKilled = () => killed
+export const enabled = () => !killed && config().get<boolean>('enabled', true)
 
 /**
  * The VS Code side of the model: finds repositories, follows documents, the index and the
@@ -98,6 +103,13 @@ export class ReviewStore implements vscode.Disposable {
   }
 
   async refreshShared(): Promise<void> {
+    const wasKilled = killed
+    killed = (await readText(userPath(FILES.off))) !== null
+    if (killed !== wasKilled) {
+      // Turned off: clear everything drawn. Turned on: read everything again.
+      await this.refreshAll()
+      this.lastSignature = ''
+    }
     const before = JSON.stringify(this.registry)
     try {
       ;[this.registry, this.sessions, this.usage] = await Promise.all([readRegistry(), readSessions(), readUsage()])
@@ -106,7 +118,7 @@ export class ReviewStore implements vscode.Disposable {
     }
     this.sharedEmitter.fire()
     // Usage and heartbeats change constantly; only a registry change (colors, names) redraws the code
-    if (JSON.stringify(this.registry) !== before) this.fire()
+    if (JSON.stringify(this.registry) !== before || killed !== wasKilled) this.fire()
   }
 
   async init(): Promise<void> {
@@ -290,6 +302,7 @@ export class ReviewStore implements vscode.Disposable {
     const ed = vscode.window.activeTextEditor
     const rev = ed && this.review(ed.document.uri)
     const signature = changeSignature(
+      killed,
       [...this.reviews.entries()].map(([k, r]) => [k, r.status, r.hunks.map((h) => h.id + '@' + h.newStart)]),
       this.model.pendingFiles().map((f) => [f.fsPath, f.status, f.added, f.removed]),
       this.model.roots().map((r) => [r, this.model.isActive(r), this.colorOf(r)]),

@@ -180,3 +180,34 @@ describe('a main checkout Claude edits', () => {
     expect(reg.worktrees.map((w: { path: string }) => w.path)).toContain(r.root)
   })
 })
+
+describe('the kill switch', () => {
+  it('/inline-review off stops everything; on brings it back', async () => {
+    const { home, r, wt } = setup()
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    const off = (await h.fire('command.run', { args: 'off' })) as { text: string }
+    expect(off.text).toContain('off everywhere')
+    expect(existsSync(path.join(home, '.claude/inline-review/off'))).toBe(true)
+    writeFileSync(path.join(wt, 'a.txt'), 'changed\n')
+    await h.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'changed' })
+    const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
+    expect(existsSync(path.join(ir, 'active'))).toBe(false)
+    const cmd = { tool: 'Bash', command: `cd ${wt} && git add -A && git commit -m x` }
+    expect(await h.fire('tool.call', cmd)).toEqual(cmd)
+    const on = (await h.fire('command.run', { args: 'on' })) as { text: string }
+    expect(on.text).toContain('on again')
+    expect(existsSync(path.join(home, '.claude/inline-review/off'))).toBe(false)
+  })
+  it('a switch file written by the editor turns the plugin off too', async () => {
+    const { home, r, wt } = setup()
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    mkdirSync(path.join(home, '.claude/inline-review'), { recursive: true })
+    writeFileSync(path.join(home, '.claude/inline-review/off'), 'x')
+    await new Promise((res) => setTimeout(res, 2100))
+    writeFileSync(path.join(wt, 'a.txt'), 'changed\n')
+    await h.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'changed' })
+    expect(existsSync(path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review', 'active'))).toBe(false)
+  })
+})

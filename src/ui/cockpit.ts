@@ -20,7 +20,7 @@ import {
 import { anchorLine } from './plan'
 import { Hovers } from './editorUi'
 import type { Sidebar } from './sidebar'
-import type { ReviewStore } from './store'
+import { enabled, isKilled, type ReviewStore } from './store'
 import type { Threads } from './threads'
 
 const STALE_MS = 10 * 60 * 1000
@@ -36,6 +36,7 @@ export class UsageBar implements vscode.Disposable {
   }
 
   update(): void {
+    if (!enabled()) return this.item.hide()
     const snap = newestPlanSnapshot(this.store.usage as never)
     if (!snap) {
       this.item.text = '◷ usage —'
@@ -301,6 +302,23 @@ export function registerCockpit(
     )
     await vscode.commands.executeCommand('inlineReview.openReviewWindow')
   })
+
+  // ---------- the kill switch (shared with the Claude plugin) ----------
+
+  const setKilled = async (off: boolean) => {
+    const p = userPath(FILES.off)
+    if (off) await writeAtomic(p, new Date().toISOString() + ' (turned off in the editor)\n')
+    else await fs.rm(p, { force: true })
+    await store.refreshShared()
+    void sidebar.load()
+    vscode.window.setStatusBarMessage(
+      off ? '⏻ Inline Review is off everywhere (editor and Claude)' : '$(check) Inline Review is on again',
+      4000,
+    )
+  }
+  reg('inlineReview.turnOff', () => setKilled(true))
+  reg('inlineReview.turnOn', () => setKilled(false))
+  reg('inlineReview.toggle', () => setKilled(!isKilled()))
 
   // ---------- usage tracking setup ----------
 

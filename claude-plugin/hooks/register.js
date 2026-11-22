@@ -93,6 +93,26 @@ async function appendLine($, p, obj, max = 0) {
   await writeFile($, p, (lines.length ? lines.join('\n') + '\n' : '') + toJsonl(obj))
 }
 
+// ---------- the kill switch (shared with the editor extension) ----------
+
+let offCache = { at: 0, value: false }
+
+/** True while ~/.claude/inline-review/off exists. Read at most every 2 s. */
+async function isOff($) {
+  if (!S.home) return false
+  if (Date.now() - offCache.at < 2000) return offCache.value
+  offCache = { at: Date.now(), value: (await readFile($, userDir(S.home) + '/' + FILES.off)) != null }
+  return offCache.value
+}
+
+async function setOff($, off) {
+  const p = userDir(S.home) + '/' + FILES.off
+  if (off) await writeFile($, p, new Date().toISOString() + ' (turned off in Claude)\n')
+  else await run($, ['rm', '-f', p])
+  offCache = { at: Date.now(), value: off }
+  $.ui.invalidate('ui.render')
+}
+
 // ---------- worktrees ----------
 
 /** Git facts about the worktree a directory is in, cached by root. Null outside git. */
@@ -282,6 +302,7 @@ async function takeNotes($) {
 function tick($) {
   $.clock.after(POLL_MS, async () => {
     try {
+      if (await isOff($)) return tick($)
       await deliverInbox($)
       if (Date.now() - S.lastBeat > HEARTBEAT_MS) {
         await heartbeat($)
@@ -329,7 +350,7 @@ async function start($) {
     await $.command.register({
       name: 'inline-review',
       description: 'Review in your editor: status, open, editor code|cursor, gate on|off',
-      argumentHint: '[open|start|editor code|editor cursor|gate on|gate off]',
+      argumentHint: '[off|on|open|start|editor code|editor cursor|gate on|gate off]',
       immediate: true,
     })
   } catch (err) {
@@ -419,6 +440,18 @@ async function runCommand($, e) {
     await $.store.set('editor', S.editor)
     return { text: 'Inline Review opens the review window with: ' + S.editor + '.' }
   }
+  if (arg === 'off') {
+    await setOff($, true)
+    return {
+      text: 'Inline Review is off everywhere: no gate, no review, nothing above the prompt, and nothing in the editor. /inline-review on turns it back on.',
+    }
+  }
+  if (arg === 'on') {
+    await setOff($, false)
+    await refresh($)
+    return { text: 'Inline Review is on again.' }
+  }
+  if (await isOff($)) return { text: 'Inline Review is off. /inline-review on turns it back on.' }
   if (arg === 'gate off' || arg === 'gate on') {
     S.gateOff = arg === 'gate off'
     $.ui.invalidate('ui.render')
@@ -501,6 +534,7 @@ export function register(on) {
 
   on('tool.call', { tool: ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {
     const result = await next(e)
+    if (await isOff($).catch(() => false)) return result
     try {
       const file = e.file_path || e.notebook_path
       const ok = result && !result.deny && !result.isError
@@ -521,7 +555,7 @@ export function register(on) {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     let held = null
     try {
-      held = await gate($, e)
+      if (!(await isOff($))) held = await gate($, e)
     } catch (err) {
       logError($, 'the gate', err)
     }
@@ -548,6 +582,7 @@ export function register(on) {
     if (e.agentId) return result
     try {
       S.busy = false
+      if (await isOff($)) return result
       await heartbeat($)
       await refresh($)
       const files = [...S.pending.entries()].filter(([r]) => S.mine.has(r)).reduce((n, [, s]) => n + s.files, 0)
@@ -561,6 +596,7 @@ export function register(on) {
   on('prompt.submit', async ($, e, next) => {
     try {
       if (e.text && !OWN_PROMPT.test(e.text)) S.prompt = e.text
+      if (await isOff($)) return next(e)
       const notes = await takeNotes($)
       if (notes) return next({ ...e, context: [...(e.context ?? []), notes] })
     } catch (err) {
@@ -581,7 +617,7 @@ export function register(on) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     let line = null
     try {
-      line = await band($, e)
+      if (!(await isOff($))) line = await band($, e)
     } catch (err) {
       logError($, 'drawing', err)
     }

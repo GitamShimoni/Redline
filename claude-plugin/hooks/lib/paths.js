@@ -12,6 +12,8 @@ export const FILES = Object.freeze({
   workspace: 'Review.code-workspace',
   snapshot: 'snapshot.mjs',
   previousStatusLine: 'statusline-previous.json',
+  /** The kill switch: while this file exists, Inline Review is off everywhere (editor and Claude). */
+  off: 'off',
 })
 
 /** Files in a worktree's own git dir (`git rev-parse --git-path inline-review/<name>`). */
