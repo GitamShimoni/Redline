@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -48,6 +48,19 @@
           "type": "boolean",
           "default": true,
           "description": "After the last change in a file is accepted or rejected, open the next file to review."
+        },
+        "inlineReview.style": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "classic"
+          ],
+          "enumDescriptions": [
+            "Real inline blocks with buttons and red removed rows, when this editor allows it (see README); otherwise classic",
+            "Text buttons above each change"
+          ],
+          "default": "auto",
+          "description": "How changes are shown."
         }
       }
     },
@@ -246,6 +259,11 @@
       {
         "command": "inlineReview.toggle",
         "title": "Turn on / off",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.enableRichMode",
+        "title": "Turn on rich mode (real inline buttons)",
         "category": "Inline Review"
       }
     ],
@@ -519,5 +537,8 @@
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.0.0",
     "vitest": "^2.1.0"
-  }
+  },
+  "enabledApiProposals": [
+    "editorInsets"
+  ]
 }

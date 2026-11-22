@@ -5,6 +5,7 @@ import { Decorator, Hovers, IndexContent, Lenses, ReviewBar, StatusBar } from '.
 import { Sidebar } from './ui/sidebar'
 import { ReviewStore } from './ui/store'
 import { Threads } from './ui/threads'
+import { Insets, registerRichModeSetup } from './ui/insets'
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const log = vscode.window.createOutputChannel('Inline Review')
@@ -30,7 +31,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   }
   const threads = new Threads(store)
   const sidebar = new Sidebar(store, log)
-  ctx.subscriptions.push(threads, sidebar)
+  ctx.subscriptions.push(threads, sidebar, new Insets(store))
+  registerRichModeSetup(ctx, log)
   registerCockpit(ctx, store, threads, sidebar, log)
 
   // A repo where review is off changed on disk: offer to review it, once per repo per window

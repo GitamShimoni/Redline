@@ -32,6 +32,16 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 
 Run **Inline Review: Set up usage tracking** once. It adds a status-line script to `~/.claude/settings.json` (your existing status line keeps working, and a backup is made). Then the status bar shows `◷ 5h 34% · wk 12%`, the Sessions view shows each session's context %, and Claude's band shows both.
 
+
+### Rich mode (recommended): Cursor-style blocks with real buttons
+
+Each change gets a block right above it, inside the file: `🟦 be-kling4  [✓ Accept ⌥⌘Y] [✕ Reject ⌥⌘N]  Ask · Why · Diff`, followed by the removed code as **red rows**, then the new code in green. It uses a VS Code API that's "proposed" (not public yet), so it needs one switch:
+
+- Run **Inline Review: Turn on rich mode** (it also offers this once by itself). It adds `"enable-proposed-api": ["gitam.inline-review"]` to the editor's `argv.json` (`~/.vscode/argv.json` for VS Code, `~/.cursor/argv.json` for Cursor; a backup is kept).
+- **Quit the editor completely (Cmd+Q) and reopen it.**
+
+Without it, everything still works with the text buttons ("classic"). Set `inlineReview.style` to `classic` to keep those on purpose.
+
 ### Reviewing
 
 - Added lines are tinted in the worktree's color, with the changed words brighter.
@@ -52,7 +62,7 @@ Run **Inline Review: Set up usage tracking** once. It adds a status-line script 
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.5.0.vsix      # VS Code
+code --install-extension inline-review-0.6.0.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.

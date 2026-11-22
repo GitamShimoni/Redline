@@ -6,6 +6,7 @@ import { stripEol } from '../core/text'
 import { readWhy } from '../review/files'
 import { anchorLine, fileLabel, hoverMarkdown, hunkCovers, planDecorations, positionLabel, type WhyInfo } from './plan'
 import { config, enabled, isKilled, type ReviewStore } from './store'
+import { richMode } from './insets'
 
 const color = (id: string) => new vscode.ThemeColor(id)
 const rgba = (rgb: number[], a: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`
@@ -35,11 +36,13 @@ export class Decorator implements vscode.Disposable {
   private marks = new Map<string, vscode.TextEditorDecorationType>()
   private added = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
-    backgroundColor: rgba(ADDED_RGB, 0.13),
+    backgroundColor: color('diffEditor.insertedLineBackground'),
     overviewRulerColor: rgba(ADDED_RGB, 0.9),
     overviewRulerLane: vscode.OverviewRulerLane.Left,
   })
-  private words = vscode.window.createTextEditorDecorationType({ backgroundColor: rgba(ADDED_RGB, 0.32) })
+  private words = vscode.window.createTextEditorDecorationType({
+    backgroundColor: color('diffEditor.insertedTextBackground'),
+  })
   private ghost = vscode.window.createTextEditorDecorationType({
     after: {
       color: color('inlineReview.ghostText'),
@@ -74,7 +77,12 @@ export class Decorator implements vscode.Disposable {
   private draw(ed: vscode.TextEditor): void {
     const rev = this.store.review(ed.document.uri)
     const mine = rev ? this.store.colorOf(rev.root) : undefined
-    const plan = planDecorations(rev?.hunks ?? [], ed.document.lineCount, config().get('ghostText', true))
+    // In rich mode the removed lines are shown as red rows, so the faded "was:" text would repeat them
+    const plan = planDecorations(
+      rev?.hunks ?? [],
+      ed.document.lineCount,
+      config().get('ghostText', true) && !richMode(),
+    )
     const line = (n: number) => ed.document.lineAt(Math.min(n, ed.document.lineCount - 1)).range
     for (const [key, m] of this.marks) if (!mine || !key.startsWith(mine)) ed.setDecorations(m, [])
     ed.setDecorations(
@@ -115,7 +123,7 @@ export class Lenses implements vscode.CodeLensProvider {
   }
 
   provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
-    if (!config().get<boolean>('codeLens', true)) return []
+    if (!config().get<boolean>('codeLens', true) || richMode()) return []
     const rev = this.store.review(doc.uri)
     if (!rev) return []
     const uri = doc.uri.toString()
