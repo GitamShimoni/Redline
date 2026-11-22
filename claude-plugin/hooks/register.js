@@ -9,7 +9,6 @@
 // Every hook catches its own failures and calls next, so Claude's turn is never blocked by us.
 
 import { bandText, summarize } from './summary.js'
-import { gateMessage, heldCommand, commandTargetDir } from './lib/gate.js'
 import { lastAssistantText, whyRecord } from './lib/why.js'
 import { messagePrompt, notesContext, undelivered } from './lib/inbox.js'
 import { parseJson, parseJsonl, toJsonl } from './lib/jsonl.js'
@@ -18,7 +17,7 @@ import { paletteEntry } from './lib/colors.js'
 import { FILES, WT_FILES, basename, dirname, resolvePath, userDir } from './lib/paths.js'
 import { workspaceJson } from './lib/workspace.js'
 import { usageText } from './lib/usage.js'
-import { filesBy, isForMe, isShipping, pendingBy } from './lib/sessions.js'
+import { filesBy, isForMe, pendingBy } from './lib/sessions.js'
 
 const POLL_MS = 2000
 const HEARTBEAT_MS = 60_000
@@ -30,11 +29,11 @@ const S = {
   sessionId: null,
   cwd: '',
   /** Where Claude's Bash shell is now (it keeps the directory between calls). */
-  shellCwd: '',
   editor: 'code',
-  gateOff: false,
   busy: false,
   prompt: '',
+  /** The session's first request: how the editor names this session. */
+  title: '',
   /** root → { root, gitDir, commonDir, irDir, linked, active } */
   wts: new Map(),
   /** worktree roots this session edited */
@@ -268,6 +267,7 @@ async function heartbeat($) {
       sessionId: S.sessionId,
       cwd: S.cwd,
       worktrees: [...S.mine],
+      title: S.title,
       state: S.busy ? 'busy' : 'idle',
       ts: Date.now(),
     }),
@@ -370,8 +370,8 @@ async function start($) {
   try {
     await $.command.register({
       name: 'inline-review',
-      description: 'Review in your editor: status, open, editor code|cursor, gate on|off',
-      argumentHint: '[off|on|open|start|editor code|editor cursor|gate on|gate off]',
+      description: 'Review in your editor: status, open, start, on|off, editor code|cursor',
+      argumentHint: '[off|on|open|start|editor code|editor cursor]',
       immediate: true,
     })
   } catch (err) {
@@ -424,37 +424,6 @@ async function reviewHere($, root) {
   await openInEditor($)
 }
 
-async function gate($, e) {
-  const held = heldCommand(e.command)
-  if (!held || S.gateOff) return null
-  // `cd ~/x && git commit`: git -C gets no shell expansion, so resolve ~ here or the gate is skipped.
-  // Claude's Bash keeps its directory between calls, so a bare command runs where the last `cd` left it.
-  const dir = commandTargetDir(e.command, S.shellCwd || S.cwd).replace(/^~(?=\/|$)/, S.home)
-  const candidates = [await worktreeOf($, dir)]
-  // Erring toward holding: with no cd / -C in the command, also check this session's worktrees
-  if (!/(^|[\s;&|(])cd\s|\s-C\s/.test(e.command || ''))
-    for (const root of S.mine) candidates.push(await worktreeOf($, root))
-  for (const wt of candidates) {
-    if (!wt || !(await refreshActive($, wt))) continue
-    const p = await pendingOf($, wt)
-    if (!p.files) continue
-    // Committing / pushing ships only what's staged: another session's pending work doesn't block this one.
-    // Staging commands (add, stash, reset…) touch everyone's changes, so any pending change holds them.
-    const n = isShipping(held) && S.sessionId ? (await myPendingIn($, wt)).length : p.files
-    if (!n) continue
-    $.ui.invalidate('ui.render')
-    return { deny: gateMessage(n, held) }
-  }
-  return null
-}
-
-/** Follows top-level `cd` in Claude's Bash commands: its shell keeps the directory between calls. */
-function followCd(cmd) {
-  const c = String(cmd || '')
-  if (!/(^|&&|;)\s*cd\s/.test(c)) return
-  S.shellCwd = commandTargetDir(c, S.shellCwd || S.cwd).replace(/^~(?=\/|$)/, S.home)
-}
-
 async function runCommand($, e) {
   const arg = String(e.args || '')
     .trim()
@@ -468,7 +437,7 @@ async function runCommand($, e) {
   if (arg === 'off') {
     await setOff($, true)
     return {
-      text: 'Inline Review is off everywhere: no gate, no review, nothing above the prompt, and nothing in the editor. /inline-review on turns it back on.',
+      text: 'Inline Review is off everywhere: no review, nothing above the prompt, and nothing in the editor. /inline-review on turns it back on.',
     }
   }
   if (arg === 'on') {
@@ -477,19 +446,12 @@ async function runCommand($, e) {
     return { text: 'Inline Review is on again.' }
   }
   if (await isOff($)) return { text: 'Inline Review is off. /inline-review on turns it back on.' }
-  if (arg === 'gate off' || arg === 'gate on') {
-    S.gateOff = arg === 'gate off'
-    $.ui.invalidate('ui.render')
-    return {
-      text: S.gateOff ? 'Gate off for this session: Claude may commit and push unreviewed changes.' : 'Gate on.',
-    }
-  }
   if (arg === 'open') {
     await openInEditor($)
     return {}
   }
   if (arg === 'start') {
-    const wt = await worktreeOf($, S.shellCwd || S.cwd)
+    const wt = await worktreeOf($, S.cwd)
     if (!wt) return { text: 'Not in a git repository.' }
     await reviewHere($, wt.root)
     return {
@@ -521,7 +483,7 @@ async function band($, e) {
     const wt = await worktreeOf($, root)
     if (wt && (await refreshActive($, wt))) S.off.delete(root)
   }
-  if (!files && !usage && !S.gateOff && !S.off.size) return null
+  if (!files && !usage && !S.off.size) return null
   const { Box, Text, Button } = $.ui.resolve(e)
   const desktop = e.surface !== 'terminal'
   const btn = (key, label, onPress) => Button(desktop ? { key, label, onPress } : { key, label, onPress, plain: true })
@@ -535,7 +497,6 @@ async function band($, e) {
     )
   }
   if (files) children.push(Text({ children: [parts.join('  ') + ' to review'] }))
-  if (S.gateOff) children.push(Text({ color: 'yellow', children: ['gate off'] }))
   if (usage) children.push(Text({ dimColor: true, children: [usage] }))
   if (files) {
     const open = () => {
@@ -580,23 +541,6 @@ export function register(on) {
     return result
   })
 
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    let held = null
-    try {
-      if (!(await isOff($))) held = await gate($, e)
-    } catch (err) {
-      logError($, 'the gate', err)
-    }
-    if (held) return held
-    const result = await next(e)
-    try {
-      if (result && !result.isError) followCd(e.command)
-    } catch (err) {
-      logError($, 'following cd', err)
-    }
-    return result
-  })
-
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       S.busy = true
@@ -628,7 +572,13 @@ export function register(on) {
 
   on('prompt.submit', async ($, e, next) => {
     try {
-      if (e.text && !OWN_PROMPT.test(e.text)) S.prompt = e.text
+      if (e.text && !OWN_PROMPT.test(e.text)) {
+        S.prompt = e.text
+        if (!S.title) {
+          S.title = e.text.replace(/\s+/g, ' ').trim().slice(0, 80)
+          heartbeat($).catch((err) => logError($, 'heartbeat', err))
+        }
+      }
       if (await isOff($)) return next(e)
       const notes = await takeNotes($)
       if (notes) return next({ ...e, context: [...(e.context ?? []), notes] })

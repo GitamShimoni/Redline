@@ -185,6 +185,7 @@ export class ReviewBar implements vscode.Disposable {
       store.onDidChange(() => this.update(true)),
       vscode.window.onDidChangeActiveTextEditor(() => this.update(true)),
       vscode.window.onDidChangeTextEditorSelection(() => this.update(false)),
+      store.onDidChangeTotal(() => this.update(false)),
     ]
     this.update(true)
   }
@@ -228,7 +229,9 @@ export class ReviewBar implements vscode.Disposable {
     this.items[1]!.text = label + fileLabel(keys, ed?.document.uri.toString())
     show(true, 0, 2)
     if (!ed || !rev?.hunks.length) return show(false, 3, 7)
-    this.items[4]!.text = positionLabel(rev.hunks, ed.selection.active.line, ed.document.lineCount)
+    this.items[4]!.text =
+      positionLabel(rev.hunks, ed.selection.active.line, ed.document.lineCount) +
+      (this.store.totalBlocks ? ` · ${this.store.totalBlocks} left` : '')
     show(true, 3, 7)
   }
 

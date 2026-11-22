@@ -3,6 +3,8 @@ import { paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { FLAG_LABEL, flagsFor, riskFor } from '../core/flags'
+import { stripEol } from '../core/text'
 import { argvPath, insetHtml, insetLines, withProposedApi } from './insetModel'
 import { config, type ReviewStore } from './store'
 
@@ -84,7 +86,7 @@ export class Insets implements vscode.Disposable {
       const label = this.store.labelOf(rev.root)
       const rgb = paletteEntry(this.store.colorOf(rev.root)).rgb
       const uri = ed.document.uri.toString()
-      for (const h of hunks) {
+      for (const [index, h] of hunks.entries()) {
         // The block sits right above the change (the API counts lines from 0 and puts the block below that line;
         // -1 is above the first line of the file)
         const after = h.newStart - 1
@@ -95,11 +97,15 @@ export class Insets implements vscode.Disposable {
           this.store.log.appendLine('Rich mode unavailable: ' + String(err))
           break
         }
+        const flags = flagsFor(h.newLines.map(stripEol), h.newStart)
         inset.webview.html = insetHtml(h, {
           label,
           rgb,
           mac: process.platform === 'darwin',
           cspSource: inset.webview.cspSource,
+          risk: riskFor(rev.rel, h.newLines.length, h.oldLines.length, flags),
+          flags: [...new Set(flags.map((f) => FLAG_LABEL[f.kind]))],
+          position: hunks.length > 1 ? `${index + 1} of ${hunks.length} in this file` : '',
         })
         inset.webview.onDidReceiveMessage((m: { cmd?: string }) => {
           const cmd = {

@@ -437,7 +437,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const root = await pickRoot(true)
     if (root) await start(root)
   })
-  reg('inlineReview.acceptHunk', async (u, id) => {
+  reg('inlineReview.acceptHunk', async (u, id, opts) => {
     const t = await target(u, id)
     if (!t) return
     const before = pendingKeys()
@@ -445,14 +445,16 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (out.ok) await recordOutcome(t.rev.root, 'accepted')
     report(out)
     await refreshAfter(t.rev.root)
-    if (out.ok) await advance(t.doc.uri, before)
+    if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
   })
-  reg('inlineReview.rejectHunk', async (u, id) => {
+  reg('inlineReview.rejectHunk', async (u, id, opts) => {
     const t = await target(u, id)
     if (!t) return
     // Rejecting the only change of a new file is rejecting the file: it's deleted (after a confirm)
     if (t.rev.status === 'added' && t.rev.hunks.length === 1)
-      return withAdvance(t.doc.uri, () => doRejectFile(t.doc.uri))
+      return (opts as { quiet?: boolean } | undefined)?.quiet
+        ? doRejectFile(t.doc.uri, true) // part of a bulk reject the user already confirmed
+        : withAdvance(t.doc.uri, () => doRejectFile(t.doc.uri))
     const before = pendingKeys()
     const first = stripEol(t.hunk.newLines[0] ?? t.hunk.oldLines[0] ?? '')
       .trim()
@@ -469,7 +471,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       )
     report(out)
     await refreshAfter(t.rev.root)
-    if (out.ok) await advance(t.doc.uri, before)
+    if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
   })
   reg('inlineReview.acceptFile', (u) => withAdvance(toUri(u), () => doAcceptFile(u)))
   reg('inlineReview.rejectFile', (u) => withAdvance(toUri(u), () => doRejectFile(u)))

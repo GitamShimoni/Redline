@@ -20,11 +20,10 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 3. Each change has `🟦 be-kling4  ✅ Accept  ❌ Reject  💬 Ask  ⓘ Why  ⧉ Diff` above it, and a bar in the worktree's color in the gutter (with a red notch where lines were removed). **ⓘ Why** shows why the change exists: your request and what Claude said before the edit, plus any removed lines. That card doesn't pop up by itself near the buttons, so it never covers them.
 4. **💬 Ask** opens a thread under the change. **Ask** answers from a copy of the session that wrote it, so it knows why. **Fix** sends your request to that session, and the result shows up as a new change to review.
 5. When a worktree is fully reviewed, the review bar shows **Open PR**. Claude commits exactly what you accepted, pushes, and opens the PR (or the extension does it, if no session is running).
-6. **The gate:** while anything is pending in a worktree, Claude can't stage, commit, push or open a PR there. It's told you're reviewing and carries on with other work. `/inline-review gate off` turns this off for a session.
 
 ### The sidebar (Inline Review icon in the activity bar)
 
-- **Sessions:** every worktree under review, with files to review, context %, busy/idle, and counters (✅ ❌ 💬 🔧 PRs).
+- **Review:** everything left to review, as repository → worktree → **Claude session** (named by the request you gave it, with working/idle and context %) → file → each change. The icon shows a badge with how many changes are left, the top says "12 changes left to review in 5 files", and when you're done it says **✓ Nothing left to review**. Click a change to jump to it; ✓ / ✕ on any row accepts or rejects that change, file, session's work or worktree. The session you're reviewing right now is marked ▶ "you are here". Each change shows its **risk** (High/Medium) and **red flags** (possible secret, debug output, new TODO, swallowed error, commented-out code).
 - **Pull requests:** open PRs of each repo, split into **→ main** and **→ staging**, with checks status. Needs the GitHub CLI (`gh`), logged in.
 - **Worktrees:** every worktree with its status (`merged ✓`, `closed`, `PR open`, `dirty`, `unpushed`, `missing folder`). **Clean up** removes merged/closed ones that are clean and pushed, and prunes missing folders. It never uses `--force` and lists exactly what it will do first.
 
@@ -62,7 +61,7 @@ Without it, everything still works with the text buttons ("classic"). Set `inlin
 
 ```bash
 npm ci && npm run package
-code --install-extension inline-review-0.7.0.vsix      # VS Code
+code --install-extension inline-review-0.8.0.vsix      # VS Code
 ```
 
 In Cursor: Extensions view → `⋯` → **Install from VSIX…** → pick the `.vsix`.
@@ -76,15 +75,15 @@ claude plugin marketplace add /path/to/inline-review
 claude plugin install inline-review@inline-review
 ```
 
-Then run `/reload-plugins` in open sessions (or `claude plugin marketplace update inline-review` first, when updating). `/inline-review` shows what's pending per worktree, `/inline-review open` opens the review window, `/inline-review editor cursor` makes it open in Cursor (the default is `code`), and `/inline-review gate off|on` controls the gate. It needs a Claude Code version that supports mods (2.1.287+), like Overwatch.
+Then run `/reload-plugins` in open sessions (or `claude plugin marketplace update inline-review` first, when updating). `/inline-review` shows what's pending per worktree, `/inline-review open` opens the review window, `/inline-review editor cursor` makes it open in Cursor (the default is `code`), and `/inline-review off|on` is the kill switch. It needs a Claude Code version that supports mods (2.1.287+), like Overwatch.
 
 ## Turn it off (kill switch)
 
-One switch turns Inline Review off **everywhere at once**: the editor (no colors, buttons, bars, sidebar data) and Claude (no gate, no band, no auto-review, no recording). Flip it from either side:
+One switch turns Inline Review off **everywhere at once**: the editor (no colors, buttons, bars, sidebar data) and Claude (no band, no auto-review, no recording). Flip it from either side:
 
 - **In Claude:** `/inline-review off`, and `/inline-review on` to bring it back.
 - **In Cursor / VS Code:** the ⏻ button at the top of the Inline Review sidebar, the command **Inline Review: Turn off everywhere**, or **⌥⌘⇧O** (Ctrl+Alt+Shift+O) to toggle. While it's off, the status bar shows `⏻ Inline Review off`; click it to turn it back on.
 
 It's a file, `~/.claude/inline-review/off`, so both sides see the same switch. Turning it off never touches git or your files.
 
-Finer-grained: **Stop review here** (one repo), `/inline-review gate off` (just the gate, for one session), the `inlineReview.enabled` setting (editor only).
+Finer-grained: **Stop review here** (one repo), the `inlineReview.enabled` setting (editor only).

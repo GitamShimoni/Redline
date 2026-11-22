@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -265,6 +265,23 @@
         "command": "inlineReview.enableRichMode",
         "title": "Turn on rich mode (real inline buttons)",
         "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.openBlock",
+        "title": "Go to change",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.acceptNode",
+        "title": "Accept",
+        "category": "Inline Review",
+        "icon": "$(check)"
+      },
+      {
+        "command": "inlineReview.rejectNode",
+        "title": "Reject",
+        "category": "Inline Review",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -326,6 +343,18 @@
         {
           "command": "inlineReview.why",
           "when": "false"
+        },
+        {
+          "command": "inlineReview.openBlock",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.acceptNode",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.rejectNode",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -352,21 +381,6 @@
       ],
       "view/item/context": [
         {
-          "command": "inlineReview.openPr",
-          "when": "view == inlineReview.sessions && viewItem == session-done",
-          "group": "inline@1"
-        },
-        {
-          "command": "inlineReview.startSession",
-          "when": "view == inlineReview.sessions && viewItem =~ /^session/",
-          "group": "inline@2"
-        },
-        {
-          "command": "inlineReview.removeFromReview",
-          "when": "view == inlineReview.sessions && viewItem =~ /^session/",
-          "group": "inline@3"
-        },
-        {
           "command": "inlineReview.cleanupWorktrees",
           "when": "view == inlineReview.worktrees && viewItem == repo-cleanable",
           "group": "inline@1"
@@ -380,6 +394,26 @@
           "command": "inlineReview.openWorktreeInReview",
           "when": "view == inlineReview.worktrees && viewItem == wt",
           "group": "inline@1"
+        },
+        {
+          "command": "inlineReview.acceptNode",
+          "when": "view == inlineReview.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "inlineReview.rejectNode",
+          "when": "view == inlineReview.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "inlineReview.startSession",
+          "when": "view == inlineReview.sessions && viewItem == session",
+          "group": "inline@3"
+        },
+        {
+          "command": "inlineReview.openPr",
+          "when": "view == inlineReview.sessions && viewItem == worktree",
+          "group": "inline@4"
         }
       ],
       "comments/commentThread/context": [
@@ -498,7 +532,7 @@
       "inlineReview": [
         {
           "id": "inlineReview.sessions",
-          "name": "Sessions"
+          "name": "Review"
         },
         {
           "id": "inlineReview.pullRequests",

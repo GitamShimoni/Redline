@@ -95,7 +95,9 @@ export function registerCockpit(
     if (typeof arg === 'string' && model.roots().includes(arg)) return arg
     if (arg && typeof arg === 'object' && 'id' in arg) {
       const id = String((arg as { id: string }).id)
-      if (id.startsWith('s:')) return id.slice(2)
+      // Review panel rows: s:<root>:<session>, w:<root>
+      if (id.startsWith('s:')) return id.slice(2, id.lastIndexOf(':'))
+      if (id.startsWith('w:')) return id.slice(2)
     }
     const ed = vscode.window.activeTextEditor
     const here = ed && model.locate(ed.document.uri.fsPath)?.root
@@ -194,8 +196,11 @@ export function registerCockpit(
   reg('inlineReview.startSession', async (arg) => {
     const root = await rootFor(arg, false)
     if (!root) return
-    const last =
-      typeof arg === 'object' && arg && 'sessionId' in arg
+    const rowId = typeof arg === 'object' && arg && 'id' in arg ? String((arg as { id: string }).id) : ''
+    const rowSession = rowId.startsWith('s:') ? rowId.slice(rowId.lastIndexOf(':') + 1) : ''
+    const last = rowSession
+      ? store.sessions.find((b) => b.sessionId === rowSession)
+      : typeof arg === 'object' && arg && 'sessionId' in arg
         ? store.sessions.find((b) => b.sessionId === (arg as { sessionId: string }).sessionId)
         : store.lastSession(root)
     const term = vscode.window.createTerminal({ name: 'Claude · ' + store.labelOf(root), cwd: last?.cwd || root })
@@ -268,6 +273,61 @@ export function registerCockpit(
     if (open) void vscode.env.openExternal(vscode.Uri.parse(url))
     void sidebar.load()
   })
+
+  // ---------- the Review panel ----------
+
+  reg('inlineReview.openBlock', async (fsPath, id) => {
+    const uri = vscode.Uri.file(String(fsPath))
+    if (
+      !(await fs.stat(uri.fsPath).then(
+        () => true,
+        () => false,
+      ))
+    )
+      return void vscode.commands.executeCommand('inlineReview.fullDiff', uri)
+    const ed = await vscode.window.showTextDocument(uri, { preview: false })
+    await store.refreshDoc(ed.document)
+    const h = store.review(uri)?.hunks.find((x) => x.id === id) ?? store.review(uri)?.hunks[0]
+    if (!h) return
+    const pos = new vscode.Position(anchorLine(h, ed.document.lineCount), 0)
+    ed.selection = new vscode.Selection(pos, pos)
+    ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter)
+  })
+
+  /** Accept or reject everything under a panel row: one change, a file, a session's work, or a worktree. */
+  const bulk = async (node: unknown, accept: boolean) => {
+    const blocks = sidebar.blocksOf(node)
+    if (!blocks.length) return
+    const label =
+      node && typeof node === 'object' && 'label' in node
+        ? String((node as { label: string }).label).replace(/^▶ /, '')
+        : ''
+    if (!accept && blocks.length > 1) {
+      const files = new Set(blocks.map((b) => b.fsPath)).size
+      const go = await vscode.window.showWarningMessage(
+        `Reject ${blocks.length} changes in ${files} file${files === 1 ? '' : 's'}?`,
+        {
+          modal: true,
+          detail: (label ? label + '\n\n' : '') + 'They go back to the accepted version. Cmd+Z undoes each file.',
+        },
+        'Reject',
+      )
+      if (go !== 'Reject') return
+    }
+    for (const b of blocks) {
+      const uri = vscode.Uri.file(b.fsPath)
+      if (b.hunk)
+        await vscode.commands.executeCommand(
+          accept ? 'inlineReview.acceptHunk' : 'inlineReview.rejectHunk',
+          uri.toString(),
+          b.hunk.id,
+          { quiet: true },
+        )
+      else await vscode.commands.executeCommand(accept ? 'inlineReview.acceptFile' : 'inlineReview.rejectFile', uri)
+    }
+  }
+  reg('inlineReview.acceptNode', (n) => bulk(n, true))
+  reg('inlineReview.rejectNode', (n) => bulk(n, false))
 
   // ---------- sidebar ----------
 

@@ -101,26 +101,6 @@ describe('the Claude Code mod (fake host, real git)', () => {
     expect(existsSync(path.join(r.root, '.git', 'inline-review', 'active'))).toBe(false)
   })
 
-  it('holds git add / commit while changes are pending, and lets them through after', async () => {
-    const { home, r, wt } = setup()
-    const h = await host(home, r.root)
-    await h.fire('session.start', {})
-    writeFileSync(path.join(wt, 'a.txt'), 'changed\n')
-    await h.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'changed' })
-    const held = (await h.fire('tool.call', {
-      tool: 'Bash',
-      command: `cd ${wt} && git add -A && git commit -m x`,
-    })) as { deny?: string }
-    expect(held.deny).toContain('1 file pending')
-    expect(await h.fire('tool.call', { tool: 'Bash', command: `cd ${wt} && git status` })).toEqual({
-      tool: 'Bash',
-      command: `cd ${wt} && git status`,
-    })
-    execFileSync('git', ['-C', wt, 'add', '-A'])
-    const ok = (await h.fire('tool.call', { tool: 'Bash', command: `git -C ${wt} commit -m x` })) as { deny?: string }
-    expect(ok.deny).toBeUndefined()
-  })
-
   it('delivers a Fix from the inbox once, when idle, and rejected notes as context', async () => {
     const { home, r, wt } = setup()
     const h = await host(home, r.root)
@@ -148,19 +128,6 @@ describe('the Claude Code mod (fake host, real git)', () => {
     expect(out.context?.[0]).toContain('rejected line 1')
     const again = (await h.fire('prompt.submit', { text: 'more' })) as { context?: string[] }
     expect(again.context).toBeUndefined()
-  })
-})
-
-describe('the gate follows Claude’s shell', () => {
-  it('holds a bare commit after an earlier `cd` into the worktree', async () => {
-    const { home, r, wt } = setup()
-    const h = await host(home, r.root)
-    await h.fire('session.start', {})
-    writeFileSync(path.join(wt, 'a.txt'), 'changed\n')
-    await h.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'changed' })
-    await h.fire('tool.call', { tool: 'Bash', command: `cd ${wt}` })
-    const held = (await h.fire('tool.call', { tool: 'Bash', command: 'git commit -am x' })) as { deny?: string }
-    expect(held.deny).toContain('pending')
   })
 })
 
@@ -193,8 +160,6 @@ describe('the kill switch', () => {
     await h.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'changed' })
     const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
     expect(existsSync(path.join(ir, 'active'))).toBe(false)
-    const cmd = { tool: 'Bash', command: `cd ${wt} && git add -A && git commit -m x` }
-    expect(await h.fire('tool.call', cmd)).toEqual(cmd)
     const on = (await h.fire('command.run', { args: 'on' })) as { text: string }
     expect(on.text).toContain('on again')
     expect(existsSync(path.join(home, '.claude/inline-review/off'))).toBe(false)
@@ -213,7 +178,7 @@ describe('the kill switch', () => {
 })
 
 describe('two sessions in one worktree', () => {
-  it('each session is held only for its own changes, and gets only its own messages', async () => {
+  it('each session gets only its own messages', async () => {
     const { home, r, wt } = setup()
     const a = await host(home, r.root, 'A')
     const b = await host(home, r.root, 'B')
@@ -223,19 +188,6 @@ describe('two sessions in one worktree', () => {
     await a.fire('tool.call', { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'by A' })
     writeFileSync(path.join(wt, 'b.txt'), 'by B\n')
     await b.fire('tool.call', { tool: 'Write', file_path: path.join(wt, 'b.txt'), content: 'by B' })
-    const commit = { tool: 'Bash', command: `git -C ${wt} commit -m x` }
-    // B's own file is pending: B's commit is held
-    expect(((await b.fire('tool.call', commit)) as { deny?: string }).deny).toContain('1 file pending')
-    // The user accepts B's file: B may commit, although A's change is still pending
-    execFileSync('git', ['-C', wt, 'add', 'b.txt'])
-    expect(((await b.fire('tool.call', commit)) as { deny?: string }).deny).toBeUndefined()
-    // …but B may not stage everything (that would accept A's change unreviewed)
-    expect(
-      ((await b.fire('tool.call', { tool: 'Bash', command: `git -C ${wt} add -A` })) as { deny?: string }).deny,
-    ).toContain('pending')
-    // A is still held for its own change
-    expect(((await a.fire('tool.call', commit)) as { deny?: string }).deny).toContain('1 file pending')
-
     // Messages addressed to one session reach only that session
     const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
     appendFileSync(

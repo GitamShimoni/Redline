@@ -124,6 +124,22 @@ export class ReviewStore implements vscode.Disposable {
       .sort((a, b) => b.ts - a.ts)[0]
   }
 
+  /** Changes left to review everywhere (set by the Review panel). */
+  totalBlocks = 0
+  private totalEmitter = new vscode.EventEmitter<void>()
+  readonly onDidChangeTotal = this.totalEmitter.event
+  setTotal(n: number): void {
+    if (n === this.totalBlocks) return
+    this.totalBlocks = n
+    this.totalEmitter.fire()
+  }
+
+  /** Context-window % of one session, from its status-line snapshot. */
+  usageOf(sessionId: string): number | null {
+    const u = this.usage.find((x) => x.sessionId === sessionId)
+    return u && typeof u.contextPct === 'number' ? u.contextPct : null
+  }
+
   /** Context-window % of the session working in this worktree. */
   contextPct(root: string): number | null {
     const s = this.lastSession(root)

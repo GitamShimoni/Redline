@@ -11,17 +11,13 @@ import {
   type PrList,
   type WorktreeRow,
 } from '../git/worktrees'
-import { readStats, updateRegistry } from '../review/files'
-import {
-  prTree,
-  sessionsTree,
-  worktreeTree,
-  type Node,
-  type RepoPrs,
-  type RepoWorktrees,
-  type SessionInput,
-} from './sidebarModel'
-import { enabled, type ReviewStore } from './store'
+import { updateRegistry } from '../review/files'
+import { prTree, worktreeTree, type Node, type RepoPrs, type RepoWorktrees } from './sidebarModel'
+import { LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
+import { computeBlocks, type Block } from '../review/blocks'
+import { hunkCovers } from './plan'
+import { blockKey, reviewTree } from './reviewTree'
+import { config, enabled, type ReviewStore } from './store'
 
 const GH_MS = 2 * 60 * 1000
 const GH_BACKOFF_MS = 10 * 60 * 1000
@@ -57,7 +53,9 @@ class Tree implements vscode.TreeDataProvider<Node> {
           ? new vscode.ThemeColor('errorForeground')
           : n.iconColor === 'warn'
             ? new vscode.ThemeColor('editorWarning.foreground')
-            : undefined
+            : n.iconColor === 'ok'
+              ? new vscode.ThemeColor('testing.iconPassed')
+              : undefined
       it.iconPath = new vscode.ThemeIcon(n.icon, color)
     }
     if (n.command)
@@ -69,6 +67,10 @@ class Tree implements vscode.TreeDataProvider<Node> {
 /** The Review sidebar: Sessions, Pull requests (→ main / → staging), Worktrees with Clean up. */
 export class Sidebar implements vscode.Disposable {
   private sessions = new Tree()
+  private reviewView = vscode.window.createTreeView('inlineReview.sessions', { treeDataProvider: this.sessions })
+  /** The blocks shown in the Review panel, so its buttons can act on a node. */
+  blocks: Block[] = []
+  private drawTimer: NodeJS.Timeout | undefined
   private prs = new Tree()
   private worktrees = new Tree()
   private subs: vscode.Disposable[] = []
@@ -81,11 +83,12 @@ export class Sidebar implements vscode.Disposable {
     private log: vscode.OutputChannel,
   ) {
     this.subs.push(
-      vscode.window.registerTreeDataProvider('inlineReview.sessions', this.sessions),
+      this.reviewView,
       vscode.window.registerTreeDataProvider('inlineReview.pullRequests', this.prs),
       vscode.window.registerTreeDataProvider('inlineReview.worktrees', this.worktrees),
-      store.onDidChange(() => void this.drawSessions()),
-      store.onDidChangeShared(() => void this.drawSessions()),
+      store.onDidChange(() => this.scheduleDraw()),
+      store.onDidChangeShared(() => this.scheduleDraw()),
+      vscode.window.onDidChangeTextEditorSelection(() => this.scheduleDraw(400)),
       vscode.window.onDidChangeWindowState((w) => {
         if (w.focused) void this.load()
       }),
@@ -94,23 +97,86 @@ export class Sidebar implements vscode.Disposable {
     void this.load()
   }
 
+  private scheduleDraw(ms = 250): void {
+    clearTimeout(this.drawTimer)
+    this.drawTimer = setTimeout(
+      () => void this.drawSessions().catch((err) => this.log.appendLine('Review panel: ' + String(err))),
+      ms,
+    )
+  }
+
+  /** The Review panel: repository → worktree → session → file → change, with counts and a badge. */
   private async drawSessions(): Promise<void> {
-    if (!enabled()) return this.drawOff()
-    const items: SessionInput[] = []
-    const files = this.store.model.pendingFiles()
-    for (const e of this.store.registry.worktrees) {
-      const git = this.store.model.git(e.path)
-      const live = this.store.liveSession(e.path)
-      items.push({
-        root: e.path,
-        label: this.store.labelOf(e.path),
-        files: files.filter((f) => f.root === e.path),
-        ctx: this.store.contextPct(e.path),
-        state: live ? live.state : 'none',
-        stats: git ? await readStats(await git.irDir()).catch(() => ({})) : {},
-      })
+    if (!enabled()) {
+      this.reviewView.badge = undefined
+      this.reviewView.message = undefined
+      return this.drawOff()
     }
-    this.sessions.set(sessionsTree(items))
+    const open = new Map(vscode.workspace.textDocuments.map((d) => [d.uri.fsPath, d]))
+    const max = config().get<number>('maxFileSizeKB', 1024) * 1024
+    this.blocks = await computeBlocks(this.store.model, (p) => open.get(p)?.getText(), max)
+    // The change under the cursor: which session you're reviewing right now
+    const ed = vscode.window.activeTextEditor
+    let current: string | undefined
+    if (ed) {
+      const line = ed.selection.active.line
+      const here = this.blocks.find(
+        (b) => b.fsPath === ed.document.uri.fsPath && b.hunk && hunkCovers(b.hunk, line, ed.document.lineCount),
+      )
+      if (here) current = blockKey(here)
+    }
+    const worktrees = this.store.model
+      .roots()
+      .filter((r) => this.store.model.isActive(r))
+      .map((root) => ({
+        root,
+        repoName: this.store.entry(root)?.repoName ?? path.basename(root),
+        label: this.store.labelOf(root),
+      }))
+    const now = Date.now()
+    const sessions = this.store.sessions.map((b) => ({
+      sessionId: b.sessionId,
+      title: (b as { title?: string }).title,
+      state: (now - b.ts < LIVE_SESSION_MS ? b.state : 'gone') as 'busy' | 'idle' | 'gone',
+      ctx: this.store.usageOf(b.sessionId),
+    }))
+    const readyForPr: string[] = []
+    for (const w of worktrees)
+      if (
+        await this.store.model
+          .git(w.root)
+          ?.hasStaged()
+          .catch(() => false)
+      )
+        readyForPr.push(w.root)
+    const t = reviewTree({ blocks: this.blocks, worktrees, sessions, current, readyForPr })
+    this.store.setTotal(t.total)
+    this.reviewView.badge = t.total ? { value: t.total, tooltip: t.message } : undefined
+    this.reviewView.message = t.total ? t.message : undefined
+    this.reviewView.description = t.total ? `${t.total} left` : '✓ done'
+    this.sessions.set(t.nodes)
+  }
+
+  /** The blocks under a Review panel node: one change, a file, a session's or a worktree's. */
+  blocksOf(node: unknown): Block[] {
+    const id = node && typeof node === 'object' && 'id' in node ? String((node as Node).id) : ''
+    if (id.startsWith('b:')) return this.blocks.filter((b) => 'b:' + blockKey(b) === id)
+    if (id.startsWith('f:')) {
+      const rest = id.slice(2)
+      const cut = rest.indexOf(':')
+      const sid = rest.slice(0, cut)
+      const fsPath = rest.slice(cut + 1)
+      return this.blocks.filter((b) => b.fsPath === fsPath && (b.sessionId ?? '') === sid)
+    }
+    if (id.startsWith('s:')) {
+      const rest = id.slice(2)
+      const cut = rest.lastIndexOf(':')
+      const root = rest.slice(0, cut)
+      const sid = rest.slice(cut + 1)
+      return this.blocks.filter((b) => b.root === root && (b.sessionId ?? '') === sid)
+    }
+    if (id.startsWith('w:')) return this.blocks.filter((b) => b.root === id.slice(2))
+    return []
   }
 
   /** Re-reads worktrees and PRs for every repository in view. GitHub is polled every 2 min, 10 after errors. */

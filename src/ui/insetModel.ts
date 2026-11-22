@@ -7,7 +7,18 @@ export const MAX_REMOVED_SHOWN = 30
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** The block's HTML: header with buttons, then the removed lines. Pure. */
-export function insetHtml(h: Hunk, opts: { label: string; rgb: number[]; mac: boolean; cspSource: string }): string {
+export function insetHtml(
+  h: Hunk,
+  opts: {
+    label: string
+    rgb: number[]
+    mac: boolean
+    cspSource: string
+    risk?: string
+    flags?: string[]
+    position?: string
+  },
+): string {
   const removed = h.oldLines
   const shown = removed.slice(0, MAX_REMOVED_SHOWN)
   const more = removed.length - shown.length
@@ -35,14 +46,19 @@ export function insetHtml(h: Hunk, opts: { label: string; rgb: number[]; mac: bo
          border-left: 3px solid var(--vscode-editorGutter-deletedBackground, #e05252); padding-left: 8px; }
   .sign { color: var(--vscode-editorGutter-deletedBackground, #e05252); display: inline-block; width: 1.4em; }
   .more { color: var(--vscode-descriptionForeground); padding-left: 11px; }
+  .risk, .flag { font-size: 11px; border-radius: 3px; padding: 0 6px; line-height: 16px; white-space: nowrap; }
+  .risk.high { background: var(--vscode-inputValidation-errorBackground, #5a1d1d); color: var(--vscode-errorForeground, #f48771); }
+  .risk.medium, .flag { background: var(--vscode-inputValidation-warningBackground, #352a05); color: var(--vscode-editorWarning-foreground, #cca700); }
 </style></head><body>
 <div class="row bar">
-  <span class="chip">${esc(opts.label)}</span>
+  <span class="chip">${esc(opts.label)}${opts.position ? ' · ' + esc(opts.position) : ''}</span>
   <button class="accept" data-cmd="accept">✓ Accept<span class="key">${k('⌥⌘Y', 'Ctrl+Alt+Y')}</span></button>
   <button class="reject" data-cmd="reject">✕ Reject<span class="key">${k('⌥⌘N', 'Ctrl+Alt+N')}</span></button>
   <button class="ghost" data-cmd="ask">Ask</button>
   <button class="ghost" data-cmd="why">Why</button>
   <button class="ghost" data-cmd="diff">Diff</button>
+  ${opts.risk && opts.risk !== 'low' ? `<span class="risk ${esc(opts.risk)}">${opts.risk === 'high' ? '⚠ High risk' : 'Medium risk'}</span>` : ''}
+  ${(opts.flags ?? []).map((f) => `<span class="flag">⚑ ${esc(f)}</span>`).join('')}
 </div>
 ${rows}${more ? `<div class="row more">… ${more} more removed lines (Diff shows all)</div>` : ''}
 <script>
