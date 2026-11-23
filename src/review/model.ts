@@ -93,6 +93,9 @@ export class ReviewModel {
    * Re-reads what's pending: every file with a baseline that differs from the file now. Files back to their
    * baseline are forgotten. Only the newest of overlapping refreshes writes its answer.
    */
+  /** Set by the editor: true for a file whose clean baseline must stay (it's open, so undo is possible). */
+  keepSettled: (fsPath: string) => boolean = () => false
+
   async refreshRepo(root: string): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
@@ -153,7 +156,9 @@ export class ReviewModel {
       })
     }
     if (gen !== repo.generation) return
-    for (const f of settled) await bl?.drop(f)
+    // A file back to its baseline is forgotten, except while it's open in the editor: Cmd+Z there can bring
+    // the rejected change back, and it must show up again (dropped when the file is closed)
+    for (const f of settled) if (!this.keepSettled(f)) await bl?.drop(f)
     repo.active = active
     repo.pending = pending.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   }

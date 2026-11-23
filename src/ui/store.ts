@@ -214,6 +214,8 @@ export class ReviewStore implements vscode.Disposable {
       },
     )
     await this.refreshShared()
+    this.model.keepSettled = (fsPath) =>
+      vscode.workspace.textDocuments.some((d) => d.uri.scheme === 'file' && d.uri.fsPath === fsPath)
     const watcher = vscode.workspace.createFileSystemWatcher('**/*')
     const onFs = (uri: vscode.Uri) => {
       const at = this.model.locate(uri.fsPath)
@@ -250,6 +252,9 @@ export class ReviewStore implements vscode.Disposable {
       vscode.workspace.onDidCloseTextDocument((d) => {
         this.reviews.delete(d.uri.toString())
         this.fire()
+        // Its clean baseline was kept for Cmd+Z; now it can go
+        const at = d.uri.scheme === 'file' ? this.model.locate(d.uri.fsPath) : undefined
+        if (at) this.scheduleRepo(at.root)
       }),
       vscode.window.onDidChangeWindowState((w) => {
         if (!w.focused) return

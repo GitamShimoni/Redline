@@ -35,6 +35,20 @@ describe('ReviewModel on baselines', () => {
     expect(await m.review(path.join(r.root, 'b.txt'), 'changed by you\n', MB)).toBeUndefined()
   })
 
+  it('a file back to its baseline keeps it while open in the editor, so Cmd+Z after a reject shows the change again', async () => {
+    const { r, m, bl } = await withBaseline({ 'a.txt': 'a\n' })
+    const file = path.join(r.root, 'a.txt')
+    await bl.add(file, 'a\n')
+    m.keepSettled = (p) => p === file
+    await m.refreshRepo(r.root)
+    expect(await bl.entry(file)).toBeDefined()
+    // Cmd+Z puts Claude's line back in the open document
+    expect((await m.review(file, 'a\nclaude\n', MB))?.hunks).toHaveLength(1)
+    m.keepSettled = () => false // closed
+    await m.refreshRepo(r.root)
+    expect(await bl.entry(file)).toBeUndefined()
+  })
+
   it('new and deleted files', async () => {
     const { r, m, bl } = await withBaseline({ 'gone.txt': 'g\n' })
     await bl.add(path.join(r.root, 'new.txt'), null)
