@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -61,6 +61,11 @@
           ],
           "default": "auto",
           "description": "How changes are shown."
+        },
+        "inlineReview.stageOnAccept": {
+          "type": "boolean",
+          "default": true,
+          "description": "When you accept a change, also stage it in git (only if git's staged version is still the one before Claude's edit)."
         }
       }
     },
@@ -282,6 +287,29 @@
         "title": "Reject",
         "category": "Inline Review",
         "icon": "$(close)"
+      },
+      {
+        "command": "inlineReview.undoHistory",
+        "title": "Undo",
+        "category": "Inline Review",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "inlineReview.refreshHistory",
+        "title": "Refresh history",
+        "category": "Inline Review",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "inlineReview.newTask",
+        "title": "New task (Claude in a new worktree)",
+        "category": "Inline Review",
+        "icon": "$(add)"
+      },
+      {
+        "command": "inlineReview.addClaudeNotes",
+        "title": "Add review notes to this repo's CLAUDE.md",
+        "category": "Inline Review"
       }
     ],
     "menus": {
@@ -355,6 +383,14 @@
         {
           "command": "inlineReview.rejectNode",
           "when": "false"
+        },
+        {
+          "command": "inlineReview.undoHistory",
+          "when": "false"
+        },
+        {
+          "command": "inlineReview.refreshHistory",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -377,6 +413,16 @@
           "command": "inlineReview.cleanupWorktrees",
           "when": "view == inlineReview.worktrees",
           "group": "navigation@2"
+        },
+        {
+          "command": "inlineReview.newTask",
+          "when": "view == inlineReview.sessions",
+          "group": "navigation@0"
+        },
+        {
+          "command": "inlineReview.refreshHistory",
+          "when": "view == inlineReview.history",
+          "group": "navigation@9"
         }
       ],
       "view/item/context": [
@@ -414,6 +460,11 @@
           "command": "inlineReview.openPr",
           "when": "view == inlineReview.sessions && viewItem == worktree",
           "group": "inline@4"
+        },
+        {
+          "command": "inlineReview.undoHistory",
+          "when": "view == inlineReview.history && viewItem == history",
+          "group": "inline@1"
         }
       ],
       "comments/commentThread/context": [
@@ -533,6 +584,11 @@
         {
           "id": "inlineReview.sessions",
           "name": "Review"
+        },
+        {
+          "id": "inlineReview.history",
+          "name": "History",
+          "visibility": "collapsed"
         },
         {
           "id": "inlineReview.pullRequests",

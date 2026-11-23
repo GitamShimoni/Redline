@@ -1,6 +1,8 @@
+import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { computeHunks, type Hunk } from '../core/hunks'
-import { Git, type IndexEntry, type PendingFile, type PendingStatus } from '../git/git'
+import { Git, type PendingStatus } from '../git/git'
+import { Baselines } from './baselines'
 
 export type ReviewStatus = PendingStatus | 'clean' | 'binary' | 'tooLarge'
 
@@ -11,27 +13,41 @@ export interface FileReview {
   hunks: Hunk[]
 }
 
-export interface RepoFile extends PendingFile {
+export interface RepoFile {
   root: string
   fsPath: string
+  rel: string
+  status: PendingStatus
+  added: number
+  removed: number
+  binary: boolean
 }
 
 interface Repo {
   git: Git
+  baselines: Baselines | null
   active: boolean
-  pending: PendingFile[]
-  /** Bumped by every refresh: only the newest refresh may write its answer. */
+  pending: RepoFile[]
   generation: number
 }
 
+const isBinary = (s: string) => s.includes('\u0000')
+
+async function readOrNull(p: string): Promise<string | null> {
+  try {
+    return await fs.readFile(p, 'utf8')
+  } catch {
+    return null
+  }
+}
+
 /**
- * Everything the extension knows about its repositories, without VS Code: which are active,
- * what's pending in each, and the review of an open file. The VS Code layer feeds it document
- * text and turns its answers into decorations.
+ * What the extension knows about its repositories, without VS Code. A file is up for review when it has a
+ * baseline (its content before Claude first changed it) that differs from the file now. Git isn't used to
+ * decide what's pending, so your own uncommitted work never shows up as Claude's, and no fresh worktree is needed.
  */
 export class ReviewModel {
   private repos = new Map<string, Repo>()
-  private index = new Map<string, Promise<IndexEntry | null>>()
 
   roots(): string[] {
     return [...this.repos.keys()]
@@ -41,20 +57,25 @@ export class ReviewModel {
     return this.repos.get(root)?.git
   }
 
+  async baselines(root: string): Promise<Baselines | undefined> {
+    const repo = this.repos.get(root)
+    if (!repo) return undefined
+    if (!repo.baselines) repo.baselines = new Baselines(await repo.git.irDir())
+    return repo.baselines
+  }
+
   isActive(root: string): boolean {
     return !!this.repos.get(root)?.active
   }
 
   async addRepo(root: string, gitPath = 'git'): Promise<void> {
     if (this.repos.has(root)) return
-    const git = new Git(root, gitPath)
-    this.repos.set(root, { git, active: false, pending: [], generation: 0 })
+    this.repos.set(root, { git: new Git(root, gitPath), baselines: null, active: false, pending: [], generation: 0 })
     await this.refreshRepo(root)
   }
 
   removeRepo(root: string): void {
     this.repos.delete(root)
-    this.dropIndex(root)
   }
 
   /** The repository a file is in (the innermost one), and its path there with forward slashes. */
@@ -68,93 +89,135 @@ export class ReviewModel {
     return best
   }
 
-  /** Re-reads the active marker and the pending list. The cached index texts are dropped. */
+  /**
+   * Re-reads what's pending: every file with a baseline that differs from the file now. Files back to their
+   * baseline are forgotten. Only the newest of overlapping refreshes writes its answer.
+   */
   async refreshRepo(root: string): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
     const gen = ++repo.generation
-    const active = await repo.git.isActive()
-    const pending = active ? await repo.git.pending() : []
-    // Refreshes overlap while files change quickly; an older answer must not overwrite a newer one
-    if (gen !== repo.generation) return
-    repo.active = active
-    repo.pending = pending
-    this.dropIndex(root)
-  }
-
-  private dropIndex(root: string): void {
-    for (const k of this.index.keys()) if (k.startsWith(root + '\0')) this.index.delete(k)
-  }
-
-  private readIndex(root: string, rel: string): Promise<IndexEntry | null> {
-    const key = root + '\0' + rel
-    let p = this.index.get(key)
-    if (!p) {
-      p = this.repos.get(root)!.git.readIndex(rel)
-      this.index.set(key, p)
-      p.catch(() => this.index.delete(key))
+    const bl = await this.baselines(root)
+    const manifest = bl ? await bl.manifest() : { files: {} }
+    const files = Object.entries(manifest.files)
+    const active = (await repo.git.isActive()) || files.length > 0
+    const pending: RepoFile[] = []
+    const settled: string[] = []
+    for (const [fsPath, e] of files) {
+      const rel = path.relative(root, fsPath).split(path.sep).join('/')
+      if (rel.startsWith('..')) continue
+      const now = await readOrNull(fsPath)
+      const base = e.existed ? await bl!.text(fsPath) : null
+      if (now === null && !e.existed) {
+        settled.push(fsPath) // created, then removed again: nothing to review
+        continue
+      }
+      if (now === null) {
+        pending.push({
+          root,
+          fsPath,
+          rel,
+          status: 'deleted',
+          added: 0,
+          removed: (base ?? '').split('\n').length,
+          binary: false,
+        })
+        continue
+      }
+      if (e.binary || isBinary(now)) {
+        if (now !== base)
+          pending.push({
+            root,
+            fsPath,
+            rel,
+            status: e.existed ? 'modified' : 'added',
+            added: 0,
+            removed: 0,
+            binary: true,
+          })
+        continue
+      }
+      if (base === now) {
+        settled.push(fsPath)
+        continue
+      }
+      const hunks = computeHunks(base ?? '', now)
+      pending.push({
+        root,
+        fsPath,
+        rel,
+        status: e.existed ? 'modified' : 'added',
+        added: hunks.reduce((n, h) => n + h.newLines.length, 0),
+        removed: hunks.reduce((n, h) => n + h.oldLines.length, 0),
+        binary: false,
+      })
     }
-    return p
+    if (gen !== repo.generation) return
+    for (const f of settled) await bl?.drop(f)
+    repo.active = active
+    repo.pending = pending.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   }
 
   /** Pending files in active repositories, sorted by path. */
   pendingFiles(): RepoFile[] {
     const out: RepoFile[] = []
-    for (const [root, repo] of this.repos) {
-      if (!repo.active) continue
-      for (const f of repo.pending) out.push({ ...f, root, fsPath: path.join(root, ...f.rel.split('/')) })
-    }
+    for (const repo of this.repos.values()) if (repo.active) out.push(...repo.pending)
     return out.sort((a, b) => (a.fsPath < b.fsPath ? -1 : a.fsPath > b.fsPath ? 1 : 0))
   }
 
-  /** The review of one file given its current text (the editor buffer), or undefined when it isn't reviewed. */
+  /** The review of one file given its current text (the editor buffer), or undefined when it isn't under review. */
   async review(fsPath: string, text: string, maxBytes: number): Promise<FileReview | undefined> {
     const at = this.locate(fsPath)
-    if (!at || !this.isActive(at.root)) return undefined
-    const repo = this.repos.get(at.root)!
-    const listed = repo.pending.find((f) => f.rel === at.rel)
-    const entry = await this.readIndex(at.root, at.rel)
+    if (!at) return undefined
+    const bl = await this.baselines(at.root)
+    const e = bl && (await bl.entry(fsPath))
+    if (!bl || !e) return undefined
     const base = { root: at.root, rel: at.rel }
-    if (!entry && listed?.status !== 'added') return undefined // ignored or outside git
-    if (entry?.conflict) return { ...base, status: 'conflict', hunks: [] }
-    if (entry?.binary || entry?.lfs) return { ...base, status: 'binary', hunks: [] }
-    if (Buffer.byteLength(text) > maxBytes || (entry && Buffer.byteLength(entry.text) > maxBytes))
+    if (e.binary || isBinary(text)) return { ...base, status: 'binary', hunks: [] }
+    const before = (await bl.text(fsPath)) ?? ''
+    if (Buffer.byteLength(text) > maxBytes || Buffer.byteLength(before) > maxBytes)
       return { ...base, status: 'tooLarge', hunks: [] }
-    const hunks = computeHunks(entry?.text ?? '', text)
-    const status: ReviewStatus = !entry ? 'added' : hunks.length ? 'modified' : 'clean'
-    return { ...base, status, hunks }
+    const hunks = computeHunks(before, text)
+    return { ...base, status: !e.existed ? 'added' : hunks.length ? 'modified' : 'clean', hunks }
   }
 
-  /** The index text of a file, for the full diff ('' when it's new). */
-  async indexText(root: string, rel: string): Promise<string> {
-    const e = await this.readIndex(root, rel)
-    return e && !e.binary ? e.text : ''
+  /** The baseline text of a file, for the full diff ('' when it's new). */
+  async baselineText(root: string, fsPath: string): Promise<string> {
+    return (await (await this.baselines(root))?.text(fsPath)) ?? ''
   }
 
-  /** Turns review on: what's there now becomes the accepted starting point. */
   /**
-   * Turns review on. stageFirst: what's there now becomes the accepted starting point (git add -A).
-   * Without it, every uncommitted change already there is up for review too; nothing is staged.
+   * Turns review on in a repo by hand. reviewUncommitted: every uncommitted change there now is up for review
+   * (baselines from git's staged version); otherwise only changes from now on.
    */
-  async start(root: string, stageFirst = true): Promise<void> {
+  async start(root: string, reviewUncommitted: boolean): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
-    if (stageFirst) await repo.git.addAll()
     await repo.git.setActive(true)
+    if (reviewUncommitted) {
+      const bl = (await this.baselines(root))!
+      for (const f of await repo.git.pending()) {
+        if (f.status === 'conflict') continue
+        const fsPath = path.join(root, ...f.rel.split('/'))
+        const entry = f.status === 'added' ? null : await repo.git.readIndex(f.rel)
+        await bl.add(fsPath, entry && !entry.binary ? entry.text : f.status === 'added' ? null : '')
+      }
+    }
     await this.refreshRepo(root)
   }
 
-  /** How many files are uncommitted in a repo whether or not review is on (for "review these?" prompts). */
+  /** How many files are uncommitted in a repo (for "review these?" prompts). */
   async uncommitted(root: string): Promise<number> {
     const repo = this.repos.get(root)
     return repo ? (await repo.git.pending()).length : 0
   }
 
-  /** Turns review off. Git is left exactly as it is. */
+  /** Turns review off and forgets the baselines. Your files and git are left exactly as they are. */
   async stop(root: string): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
     await repo.git.setActive(false)
+    await (await this.baselines(root))?.dropAll()
     await this.refreshRepo(root)
   }
 }

@@ -353,7 +353,7 @@ export class StatusBar implements vscode.Disposable {
   }
 }
 
-/** Serves the index version of a file for the full diff: inline-review-index:/path?root=…&rel=… */
+/** Serves the accepted (baseline) version of a file for the full diff: inline-review-index:/path?root=…&rel=… */
 export class IndexContent implements vscode.TextDocumentContentProvider {
   static scheme = 'inline-review-index'
   constructor(private store: ReviewStore) {}
@@ -367,6 +367,7 @@ export class IndexContent implements vscode.TextDocumentContentProvider {
 
   provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
     const q = new URLSearchParams(uri.query)
-    return this.store.model.indexText(q.get('root') ?? '', q.get('rel') ?? '')
+    // The accepted version is the baseline; a file with no baseline is accepted as it is on disk
+    return this.store.model.baselineText(q.get('root') ?? '', uri.with({ scheme: 'file', query: '' }).fsPath)
   }
 }

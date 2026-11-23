@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises'
 import * as vscode from 'vscode'
 import * as path from 'node:path'
 import { assignColor, paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
@@ -161,6 +162,14 @@ export class ReviewStore implements vscode.Disposable {
     } catch (err) {
       this.log.appendLine('Reading shared files: ' + String(err))
     }
+    // Worktrees Claude works in under an open folder (claude --worktree puts them in .claude/worktrees/<name>):
+    // the git extension doesn't scan that deep, so add them here, or their changes never show up
+    const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath + path.sep)
+    for (const w of this.registry.worktrees ?? []) {
+      const p = w.path
+      if (!p || this.model.roots().includes(p) || !folders.some((f) => p.startsWith(f))) continue
+      if (await stat(p).catch(() => null)) await this.model.addRepo(p, this.gitPath).catch(() => undefined)
+    }
     this.sharedEmitter.fire()
     // Usage and heartbeats change constantly; only a registry change (colors, names) redraws the code
     if (JSON.stringify(this.registry) !== before || killed !== wasKilled) this.fire()
@@ -309,8 +318,30 @@ export class ReviewStore implements vscode.Disposable {
     this.fire()
   }
 
+  /** One watcher per repo on the plugin's baselines.json (inside .git, which the workspace watcher skips). */
+  private baselineWatchers = new Map<string, vscode.Disposable>()
+  private async watchBaselines(root: string): Promise<void> {
+    if (this.baselineWatchers.has(root)) return
+    this.baselineWatchers.set(root, { dispose() {} })
+    try {
+      const dir = await this.model.git(root)?.irDir()
+      if (!dir) return
+      const w = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(vscode.Uri.file(dir), 'baselines.json'),
+      )
+      const go = () => this.scheduleRepo(root)
+      const subs = [w, w.onDidCreate(go), w.onDidChange(go), w.onDidDelete(go)]
+      const all = { dispose: () => subs.forEach((d) => d.dispose()) }
+      this.baselineWatchers.set(root, all)
+      this.disposables.push(all)
+    } catch (err) {
+      this.log.appendLine('Watching baselines in ' + root + ': ' + String(err))
+    }
+  }
+
   async refreshRepo(root: string): Promise<void> {
     if (!enabled()) return
+    void this.watchBaselines(root)
     await this.model.refreshRepo(root)
     await Promise.all(
       vscode.workspace.textDocuments

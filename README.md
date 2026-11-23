@@ -1,21 +1,20 @@
 # Inline Review
 
-Review an AI agent's changes **inline in VS Code or Cursor**, the way Cursor's agent works: every change is highlighted in your normal editor with **✓ Accept · ✗ Reject** above it. What you accept is staged in git, and what you reject goes back to the staged version.
-
-It works from git alone, so it doesn't matter who changed the file: Claude Code, another agent, a formatter, or you.
+Review an AI agent's changes **inline in VS Code or Cursor**, the way Cursor's agent works: every change is highlighted in your normal editor with **✓ Accept · ✗ Reject** above it. What you reject goes back to how it was before Claude touched it.
 
 ## How it works
 
-- **Accepted** = staged (the git index). **Pending** = anything not staged yet.
-- **Accept** stages that one change. Your file isn't touched.
-- **Reject** puts the staged lines back, through the editor, so **Cmd+Z undoes it**.
-- Commit whatever is staged, however you like.
+- Just before Claude first edits a file, the Claude plugin saves a copy of it: the **baseline**. Changes made by shell commands Claude runs are caught too.
+- **Pending** = the file differs from its baseline. Your own uncommitted work never shows up, and it works the same in a main checkout or a worktree: no fresh worktree needed.
+- **Accept** moves the baseline forward by that one change. Your file isn't touched. It's also staged in git when git's staged version is still the old one (turn that off with `inlineReview.stageOnAccept`).
+- **Reject** puts the baseline lines back, through the editor, so **Cmd+Z undoes it**.
+- **History** (in the sidebar) lists every accept and reject, with **↶ Undo** on each.
 
 ## Use it
 
 ### The flow
 
-1. Run 2–3 Claude sessions as usual. When Claude first edits a file in a **worktree**, review turns on there by itself (nothing is staged). In a **main checkout** (a normal clone) it doesn't turn on by itself, because your own work may be there. Instead, Claude's band shows `<repo>: review is off  [Review in editor]`, Cursor offers "Review them", and the status bar shows `◇ Review off · N files`. Any of them turns it on, and you choose: review everything uncommitted, or start fresh from now.
+1. Run 2–3 Claude sessions as usual, or start one with **＋ New task** at the top of the Review panel: name it, and Claude starts in its own worktree (`claude --worktree <name>`, in `.claude/worktrees/<name>`). Review turns on by itself wherever Claude edits. Each session is told once how review works (don't redo rejected changes, keep edits small, commit only when asked). **Inline Review: Add review notes to this repo's CLAUDE.md** writes the same notes into the repo, if you want them there for good.
 2. Click **Open in editor** on Claude's band (or run **Inline Review: Open review window**). One Cursor/VS Code window opens with every worktree under review, each in **its own color** (🟦 🟩 🟧 🟪 🟥 🟨 🟫 ⬜).
 3. Each change has `🟦 be-kling4  ✅ Accept  ❌ Reject  💬 Ask  ⓘ Why  ⧉ Diff` above it, and a bar in the worktree's color in the gutter (with a red notch where lines were removed). **ⓘ Why** shows why the change exists: your request and what Claude said before the edit, plus any removed lines. That card doesn't pop up by itself near the buttons, so it never covers them.
 4. **💬 Ask** opens a thread under the change. **Ask** answers from a copy of the session that wrote it, so it knows why. **Fix** sends your request to that session, and the result shows up as a new change to review.
@@ -24,6 +23,7 @@ It works from git alone, so it doesn't matter who changed the file: Claude Code,
 ### The sidebar (Inline Review icon in the activity bar)
 
 - **Review:** everything left to review, as repository → worktree → **Claude session** (named by the request you gave it, with working/idle and context %) → file → each change. The icon shows a badge with how many changes are left, the top says "12 changes left to review in 5 files", and when you're done it says **✓ Nothing left to review**. Click a change to jump to it; ✓ / ✕ on any row accepts or rejects that change, file, session's work or worktree. The session you're reviewing right now is marked ▶ "you are here". Each change shows its **risk** (High/Medium) and **red flags** (possible secret, debug output, new TODO, swallowed error, commented-out code).
+- **History:** every accept and reject, newest first. Hover a row and click ↶ to undo it: an undone accept is up for review again (and unstaged), an undone reject puts Claude's change back.
 - **Pull requests:** open PRs of each repo, split into **→ main** and **→ staging**, with checks status. Needs the GitHub CLI (`gh`), logged in.
 - **Worktrees:** every worktree with its status (`merged ✓`, `closed`, `PR open`, `dirty`, `unpushed`, `missing folder`). **Clean up** removes merged/closed ones that are clean and pushed, and prunes missing folders. It never uses `--force` and lists exactly what it will do first.
 

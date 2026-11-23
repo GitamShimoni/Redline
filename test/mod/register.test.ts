@@ -92,13 +92,21 @@ describe('the Claude Code mod (fake host, real git)', () => {
     expect(execFileSync('git', ['-C', wt, 'diff', '--cached', '--name-only'], { encoding: 'utf8' })).toBe('')
   })
 
-  it('does not auto-activate a main checkout', async () => {
+  it('turns review on in a main checkout too, and your own earlier work stays out of it', async () => {
     const { home, r } = setup()
+    writeFileSync(path.join(r.root, 'a.txt'), 'mine\n') // your uncommitted work
     const h = await host(home, r.root)
     await h.fire('session.start', {})
-    writeFileSync(path.join(r.root, 'a.txt'), 'b\n')
-    await h.fire('tool.call', { tool: 'Write', file_path: path.join(r.root, 'a.txt'), content: 'b\n' })
-    expect(existsSync(path.join(r.root, '.git', 'inline-review', 'active'))).toBe(false)
+    await h.fire(
+      'tool.call',
+      { tool: 'Write', file_path: path.join(r.root, 'a.txt'), content: 'mine\nclaude\n' },
+      (x) => (writeFileSync(path.join(r.root, 'a.txt'), 'mine\nclaude\n'), x ?? {}),
+    )
+    expect(existsSync(path.join(r.root, '.git', 'inline-review', 'active'))).toBe(true)
+    const manifest = JSON.parse(readFileSync(path.join(r.root, '.git', 'inline-review', 'baselines.json'), 'utf8'))
+    const entry = manifest.files[path.join(r.root, 'a.txt')]
+    expect(entry).toMatchObject({ existed: true, sessionId: 'sess-1' })
+    expect(readFileSync(path.join(r.root, '.git', 'inline-review', 'baselines', entry.key), 'utf8')).toBe('mine\n')
   })
 
   it('delivers a Fix from the inbox once, when idle, and rejected notes as context', async () => {
@@ -125,26 +133,46 @@ describe('the Claude Code mod (fake host, real git)', () => {
     await h.tick()
     expect(h.submitted).toHaveLength(1)
     const out = (await h.fire('prompt.submit', { text: 'next' })) as { context?: string[] }
-    expect(out.context?.[0]).toContain('rejected line 1')
+    expect(out.context?.join('\n')).toContain('rejected line 1')
     const again = (await h.fire('prompt.submit', { text: 'more' })) as { context?: string[] }
     expect(again.context).toBeUndefined()
   })
 })
 
-describe('a main checkout Claude edits', () => {
-  it('says review is off, and /inline-review start turns it on without staging', async () => {
+describe('changes made by shell commands', () => {
+  it('a file changed by a Bash command during the turn gets its turn-start state as baseline', async () => {
+    const { home, r, wt } = setup()
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    // first, a normal edit so the session works in this worktree
+    await h.fire(
+      'tool.call',
+      { tool: 'Write', file_path: path.join(wt, 'b.txt'), content: 'b\n' },
+      (x) => (writeFileSync(path.join(wt, 'b.txt'), 'b\n'), x ?? {}),
+    )
+    await h.fire('turn.complete', {})
+    await h.fire('turn.start', {})
+    await h.fire(
+      'tool.call',
+      { tool: 'Bash', command: 'sed -i s/a/A/ a.txt' },
+      (x) => (writeFileSync(path.join(wt, 'a.txt'), 'A\n'), x ?? {}),
+    )
+    await h.fire('turn.complete', {})
+    const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
+    const manifest = JSON.parse(readFileSync(path.join(ir, 'baselines.json'), 'utf8'))
+    const e = manifest.files[path.join(wt, 'a.txt')]
+    expect(e).toMatchObject({ existed: true })
+    expect(readFileSync(path.join(ir, 'baselines', e.key), 'utf8')).toBe('a\n')
+    expect(readFileSync(path.join(ir, 'why.jsonl'), 'utf8')).toContain('"via":"shell"')
+  })
+  it('the first message gets the review note, once', async () => {
     const { home, r } = setup()
     const h = await host(home, r.root)
     await h.fire('session.start', {})
-    writeFileSync(path.join(r.root, 'a.txt'), 'claude\n')
-    await h.fire('tool.call', { tool: 'Edit', file_path: path.join(r.root, 'a.txt'), new_string: 'claude' })
-    expect(h.toasts.some((t) => t.includes('Review is off in'))).toBe(true)
-    const out = (await h.fire('command.run', { args: 'start' })) as { text: string }
-    expect(out.text).toContain('Review is on in')
-    expect(existsSync(path.join(r.root, '.git', 'inline-review', 'active'))).toBe(true)
-    expect(execFileSync('git', ['-C', r.root, 'diff', '--cached', '--name-only'], { encoding: 'utf8' })).toBe('')
-    const reg = JSON.parse(readFileSync(path.join(home, '.claude/inline-review/registry.json'), 'utf8'))
-    expect(reg.worktrees.map((w: { path: string }) => w.path)).toContain(r.root)
+    const first = (await h.fire('prompt.submit', { text: 'hi' })) as { context?: string[] }
+    expect(first.context?.[0]).toContain('Inline Review is on')
+    const second = (await h.fire('prompt.submit', { text: 'again' })) as { context?: string[] }
+    expect(second.context).toBeUndefined()
   })
 })
 
@@ -203,10 +231,10 @@ describe('two sessions in one worktree', () => {
     await a.tick()
     expect(a.submitted).toHaveLength(1)
     expect(a.submitted[0]).toContain('fix for A')
-    expect(((await a.fire('prompt.submit', { text: 'x' })) as { context?: string[] }).context).toBeUndefined()
-    expect(((await b.fire('prompt.submit', { text: 'y' })) as { context?: string[] }).context?.[0]).toContain(
-      'note for B',
-    )
+    const ctxA = ((await a.fire('prompt.submit', { text: 'x' })) as { context?: string[] }).context ?? []
+    expect(ctxA.join('\n')).not.toContain('note for B')
+    const ctxB = ((await b.fire('prompt.submit', { text: 'y' })) as { context?: string[] }).context ?? []
+    expect(ctxB.join('\n')).toContain('note for B')
     // the registry remembers both sessions
     const reg = JSON.parse(readFileSync(path.join(home, '.claude/inline-review/registry.json'), 'utf8'))
     expect(reg.worktrees[0].sessions.sort()).toEqual(['A', 'B'])

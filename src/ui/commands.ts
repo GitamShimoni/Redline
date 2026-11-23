@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import type { Hunk } from '../core/hunks'
-import { acceptFile, acceptHunk, rejectFile, rejectHunk } from '../review/actions'
+import { acceptFile, acceptHunk, rejectFile, rejectHunk, type Ctx } from '../review/actions'
 import type { FileReview, RepoFile } from '../review/model'
 import type { Doc, Outcome } from '../review/types'
 import { IndexContent } from './editorUi'
@@ -190,12 +190,36 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     }
   }
 
+  /** What an action needs to know about a file: its baseline store, git, and who wrote the change. */
+  const ctxFor = async (root: string, fsPath: string, rel: string, sessionId?: string | null): Promise<Ctx> => {
+    const git = model.git(root)!
+    return {
+      baselines: (await model.baselines(root))!,
+      git,
+      irDir: await git.irDir(),
+      file: fsPath,
+      rel,
+      sessionId: sessionId ?? null,
+      stage: config().get<boolean>('stageOnAccept', true),
+    }
+  }
+
+  /** The file's text now: the open document's, else the disk's, null when it's gone. */
+  const currentText = async (uri: vscode.Uri): Promise<string | null> => {
+    const doc = openDocFor(uri)
+    if (doc) return doc.getText()
+    try {
+      return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri))
+    } catch {
+      return null
+    }
+  }
+
   const doAcceptFile = async (arg: unknown) => {
     const f = await fileArgs(arg)
     if (!f) return
-    const doc = openDocFor(f.uri)
-    const git = model.git(f.root)!
-    const out = await acceptFile(git, f.rel, doc ? doc.getText() : undefined)
+    const writer = await store.writerOf(f.root, f.uri.fsPath, [])
+    const out = await acceptFile(await ctxFor(f.root, f.uri.fsPath, f.rel, writer), await currentText(f.uri))
     report(out)
     if (out.ok) await recordOutcome(f.root, 'accepted')
     await refreshAfter(f.root)
@@ -205,10 +229,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const f = await fileArgs(arg)
     if (!f) return
     const doc = openDocFor(f.uri)
-    const git = model.git(f.root)!
     const writer = await store.writerOf(f.root, f.uri.fsPath, [])
-    const out = await rejectFile(git, f.rel, doc ? vscodeDoc(doc) : undefined)
-    if (out.ok && out.deleteFile) {
+    const out = await rejectFile(
+      await ctxFor(f.root, f.uri.fsPath, f.rel, writer),
+      doc ? vscodeDoc(doc) : undefined,
+      await currentText(f.uri),
+    )
+    if (out.ok && out.restoreText !== undefined) {
+      await vscode.workspace.fs.writeFile(f.uri, new TextEncoder().encode(out.restoreText))
+    } else if (out.ok && out.deleteFile) {
       const ok =
         confirmed ||
         (await vscode.window.showWarningMessage(
@@ -235,12 +264,12 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   const start = async (rootArg?: string) => {
     const root = rootArg ?? (await pickRoot(false))
     if (!root) return void vscode.window.showInformationMessage('Inline Review: no git repository in this workspace.')
-    const pending = await model.git(root)!.pending()
+    const pending = await model.uncommitted(root)
     const name = vscode.workspace.asRelativePath(root, false) || root
-    let stageFirst = false
-    if (pending.length) {
-      const n = `${pending.length} uncommitted file${pending.length === 1 ? '' : 's'}`
-      const review = `Review these ${pending.length}`
+    let reviewUncommitted = false
+    if (pending) {
+      const n = `${pending} uncommitted file${pending === 1 ? '' : 's'}`
+      const review = `Review these ${pending}`
       const fresh = 'Start fresh'
       const go = await vscode.window.showInformationMessage(
         `Start review in ${name}?`,
@@ -249,15 +278,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
           detail:
             `${name} has ${n} right now.\n\n` +
             `"${review}": they all show up for review now (choose this when Claude already made changes).\n` +
-            `"${fresh}": they count as accepted (staged), and only changes from now on show up.`,
+            `"${fresh}": they count as accepted, and only changes from now on show up.`,
         },
         review,
         fresh,
       )
       if (!go) return
-      stageFirst = go === fresh
+      reviewUncommitted = go === review
     }
-    await model.start(root, stageFirst)
+    await model.start(root, reviewUncommitted)
     await updateRegistry((r) => upsertWorktree(r, { path: root, name: root.split(/[\\/]/).pop() }))
     await store.refreshShared()
     await store.refreshRepo(root)
@@ -366,7 +395,11 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
 
   const acceptAll = async () => {
     const files = model.pendingFiles().filter((f) => f.status !== 'conflict')
-    for (const f of files) await acceptFile(model.git(f.root)!, f.rel, openDocFor(vscode.Uri.file(f.fsPath))?.getText())
+    for (const f of files) {
+      const uri = vscode.Uri.file(f.fsPath)
+      const writer = await store.writerOf(f.root, f.fsPath, [])
+      await acceptFile(await ctxFor(f.root, f.fsPath, f.rel, writer), await currentText(uri))
+    }
     for (const r of new Set(files.map((f) => f.root))) await refreshAfter(r)
   }
 
@@ -375,7 +408,10 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (!files.length) return
     const ok = await vscode.window.showWarningMessage(
       `Reject all changes in ${files.length} file${files.length === 1 ? '' : 's'}?`,
-      { modal: true, detail: 'Every file goes back to its accepted (staged) version. New files are deleted.' },
+      {
+        modal: true,
+        detail: 'Every file goes back to its accepted version. New files are deleted. Undo is in History.',
+      },
       'Reject all',
     )
     if (ok !== 'Reject all') return
@@ -441,7 +477,9 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const t = await target(u, id)
     if (!t) return
     const before = pendingKeys()
-    const out = await acceptHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
+    const writer = await store.writerOf(t.rev.root, t.doc.uri.fsPath, t.hunk.newLines.map(stripEol))
+    const c = await ctxFor(t.rev.root, t.doc.uri.fsPath, t.rev.rel, writer)
+    const out = await acceptHunk(c, vscodeDoc(t.doc), t.hunk.id)
     if (out.ok) await recordOutcome(t.rev.root, 'accepted')
     report(out)
     await refreshAfter(t.rev.root)
@@ -461,7 +499,8 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       .slice(0, 80)
     // Who wrote it, read before the reject changes the file: the note goes to that session only
     const writer = await store.writerOf(t.rev.root, t.doc.uri.fsPath, t.hunk.newLines.map(stripEol))
-    const out = await rejectHunk(model.git(t.rev.root)!, t.rev.rel, vscodeDoc(t.doc), t.hunk.id)
+    const c = await ctxFor(t.rev.root, t.doc.uri.fsPath, t.rev.rel, writer)
+    const out = await rejectHunk(c, vscodeDoc(t.doc), t.hunk.id)
     if (out.ok)
       await recordOutcome(
         t.rev.root,

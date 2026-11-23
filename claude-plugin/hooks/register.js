@@ -8,7 +8,7 @@
 // Mods rule: `$` may only be used in functions declared at the top level of this file.
 // Every hook catches its own failures and calls next, so Claude's turn is never blocked by us.
 
-import { bandText, summarize } from './summary.js'
+import { bandText } from './summary.js'
 import { lastAssistantText, whyRecord } from './lib/why.js'
 import { messagePrompt, notesContext, undelivered } from './lib/inbox.js'
 import { parseJson, parseJsonl, toJsonl } from './lib/jsonl.js'
@@ -17,7 +17,8 @@ import { paletteEntry } from './lib/colors.js'
 import { FILES, WT_FILES, basename, dirname, resolvePath, userDir } from './lib/paths.js'
 import { workspaceJson } from './lib/workspace.js'
 import { usageText } from './lib/usage.js'
-import { filesBy, isForMe, pendingBy } from './lib/sessions.js'
+import { filesBy, isForMe } from './lib/sessions.js'
+import { addBaseline, baselineKey, parseManifest, reviewableText, SESSION_NOTE } from './lib/baselines.js'
 
 const POLL_MS = 2000
 const HEARTBEAT_MS = 60_000
@@ -38,8 +39,10 @@ const S = {
   wts: new Map(),
   /** worktree roots this session edited */
   mine: new Set(),
-  /** main checkouts Claude edited where review is off: root → name (shown on the band with a Start button) */
-  off: new Map(),
+  /** the state at the start of the current turn, to find changes made by shell commands */
+  turn: null,
+  /** the review note was given to Claude in this session */
+  noted: false,
   /** root → pending summary */
   pending: new Map(),
   usage: null,
@@ -152,6 +155,33 @@ async function updateRegistry($, fn) {
   return reg
 }
 
+/**
+ * Saves what a file looks like before Claude first changes it: its baseline. Everything after that is up for
+ * review, and nothing before it (your own uncommitted work stays out). The first snapshot wins.
+ */
+async function snapshot($, wt, file, text) {
+  const mp = wt.irDir + '/baselines.json'
+  const manifest = parseManifest(await readFile($, mp))
+  if (manifest.files[file]) return
+  const binary = text !== null && !reviewableText(text)
+  if (text !== null && !binary) await writeFile($, wt.irDir + '/baselines/' + baselineKey(file), text)
+  // Re-read just before writing: the editor writes this file too
+  const fresh = parseManifest(await readFile($, mp))
+  await writeFile(
+    $,
+    mp,
+    JSON.stringify(
+      addBaseline(fresh, file, {
+        existed: text !== null,
+        sessionId: S.sessionId || undefined,
+        ...(binary ? { binary: true } : {}),
+      }),
+      null,
+      1,
+    ),
+  )
+}
+
 /** Turns review on in a worktree Claude just started editing. Writes the marker only: never stages. */
 async function activate($, wt) {
   await writeFile(
@@ -191,7 +221,7 @@ async function writeWorkspace($, reg) {
 async function myPendingIn($, wt) {
   const p = S.pending.get(wt.root) || (await pendingOf($, wt))
   const mine = filesBy(parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.why)), S.sessionId)
-  return pendingBy(p.paths || [], wt.root, mine)
+  return (p.paths || []).filter((f) => mine.has(f))
 }
 
 /** The worktree's last owner in the registry (for messages from older editors that name no session). */
@@ -201,12 +231,17 @@ async function ownerOf($, root) {
   return e ? e.sessionId : null
 }
 
+/** What's left to review in a worktree: every file with a baseline that differs from the file now. */
 async function pendingOf($, wt) {
-  const [numstat, untracked] = await Promise.all([
-    run($, ['git', '-C', wt.root, 'diff', '--numstat', '-z']),
-    run($, ['git', '-C', wt.root, 'ls-files', '--others', '--exclude-standard', '-z']),
-  ])
-  const s = summarize(numstat || '', untracked || '')
+  const manifest = parseManifest(await readFile($, wt.irDir + '/baselines.json'))
+  const paths = []
+  for (const [file, e] of Object.entries(manifest.files)) {
+    const now = await readFile($, file)
+    const base = e.existed ? await readFile($, wt.irDir + '/baselines/' + e.key) : null
+    if (now === null && !e.existed) continue
+    if (e.binary || now !== base) paths.push(file)
+  }
+  const s = { files: paths.length, added: 0, removed: 0, paths, first: paths[0] || null }
   S.pending.set(wt.root, s)
   return s
 }
@@ -389,39 +424,97 @@ async function start($) {
   }
 }
 
+async function beforeEdit($, file) {
+  const wt = await worktreeOf($, dirname(file))
+  if (!wt) return
+  await snapshot($, wt, file, await readFile($, file))
+}
+
 async function afterEdit($, file, newText) {
   const wt = await worktreeOf($, dirname(file))
   if (!wt) return
-  if (!(await refreshActive($, wt))) {
-    if (!wt.linked) {
-      // A main checkout: it may hold the user's own work, so review isn't turned on silently. Say so instead.
-      if (!S.off.has(wt.root)) {
-        S.off.set(wt.root, basename(wt.root))
-        $.ui.toast(
-          `Review is off in ${basename(wt.root)}. Press "Review in editor" above the prompt to review Claude's changes there.`,
-        )
-      }
-      $.ui.invalidate('ui.render')
-      return
-    }
-    await activate($, wt)
-  } else if (!S.mine.has(wt.root)) await registerWorktree($, wt)
+  // Baselines keep your own work out of the review, so review turns on in any repo Claude edits
+  if (!(await refreshActive($, wt))) await activate($, wt)
+  else if (!S.mine.has(wt.root)) await registerWorktree($, wt)
   S.mine.add(wt.root)
   await recordWhy($, wt, file, newText)
   await pendingOf($, wt)
   $.ui.invalidate('ui.render')
 }
 
-/** Turns review on in a main checkout from the band: nothing is staged, so every uncommitted change is up for review. */
+// ---------- changes made by shell commands (codegen, sed, scripts) ----------
+
+/** At the start of a turn: the state of every repo this session works in, to find shell-made changes later. */
+async function turnSnapshot($) {
+  S.turn = { ranBash: false, repos: new Map() }
+  const roots = new Set([...S.mine])
+  const cwd = await worktreeOf($, S.cwd)
+  if (cwd) roots.add(cwd.root)
+  for (const root of roots) {
+    const tree = ((await run($, ['git', '-C', root, 'write-tree'])) || '').trim()
+    const status = (await run($, ['git', '-C', root, 'status', '--porcelain', '-z', '-uall'])) || ''
+    const dirty = new Map()
+    for (const rel of statusPaths(status).slice(0, 300)) {
+      const text = await readFile($, root + '/' + rel)
+      if (text === null || reviewableText(text)) dirty.set(rel, text)
+    }
+    S.turn.repos.set(root, { tree, dirty })
+  }
+}
+
+function statusPaths(z) {
+  const out = []
+  const parts = z.split('\0')
+  for (let i = 0; i < parts.length; i++) {
+    const rec = parts[i]
+    if (rec.length < 4) continue
+    out.push(rec.slice(3))
+    if (rec[0] === 'R' || rec[0] === 'C') i++ // renames carry the old path next
+  }
+  return out
+}
+
+/** At the end of a turn that ran shell commands: files they changed get a baseline (their state at turn start). */
+async function absorbShellChanges($) {
+  const t = S.turn
+  S.turn = null
+  if (!t || !t.ranBash) return
+  for (const [root, start] of t.repos) {
+    const wt = await worktreeOf($, root)
+    if (!wt) continue
+    const manifest = parseManifest(await readFile($, wt.irDir + '/baselines.json'))
+    const status = (await run($, ['git', '-C', root, 'status', '--porcelain', '-z', '-uall'])) || ''
+    const paths = new Set([...statusPaths(status), ...start.dirty.keys()])
+    let changed = 0
+    for (const rel of paths) {
+      const file = root + '/' + rel
+      if (manifest.files[file]) continue
+      const before = start.dirty.has(rel)
+        ? start.dirty.get(rel)
+        : start.tree
+          ? await run($, ['git', '-C', root, 'show', start.tree + ':' + rel])
+          : null
+      const now = await readFile($, file)
+      if (before === now) continue
+      await snapshot($, wt, file, before)
+      await recordWhy($, wt, file, null, { via: 'shell' })
+      changed++
+    }
+    if (changed) {
+      if (!(await refreshActive($, wt))) await activate($, wt)
+      S.mine.add(wt.root)
+      await pendingOf($, wt)
+    }
+  }
+}
+
+/** /inline-review start: turns review on in the session's repo (changes from now on). */
 async function reviewHere($, root) {
   const wt = await worktreeOf($, root)
   if (!wt) return
   if (!(await refreshActive($, wt))) await activate($, wt)
-  S.off.delete(root)
   S.mine.add(root)
-  await pendingOf($, wt)
   $.ui.invalidate('ui.render')
-  await openInEditor($)
 }
 
 async function runCommand($, e) {
@@ -479,23 +572,11 @@ async function band($, e) {
   }
   const u = S.usage
   const usage = u ? (u.contextPct != null ? 'ctx ' + Math.round(u.contextPct) + '% · ' : '') + usageText(u) : ''
-  for (const root of [...S.off.keys()]) {
-    const wt = await worktreeOf($, root)
-    if (wt && (await refreshActive($, wt))) S.off.delete(root)
-  }
-  if (!files && !usage && !S.off.size) return null
+  if (!files && !usage) return null
   const { Box, Text, Button } = $.ui.resolve(e)
   const desktop = e.surface !== 'terminal'
   const btn = (key, label, onPress) => Button(desktop ? { key, label, onPress } : { key, label, onPress, plain: true })
   const children = []
-  for (const [root, name] of S.off) {
-    children.push(Text({ color: 'yellow', children: [name + ': review is off'] }))
-    children.push(
-      btn('ir-start-' + name, 'Review in editor', () => {
-        reviewHere($, root).catch((err) => logError($, 'start review', err))
-      }),
-    )
-  }
   if (files) children.push(Text({ children: [parts.join('  ') + ' to review'] }))
   if (usage) children.push(Text({ dimColor: true, children: [usage] }))
   if (files) {
@@ -522,8 +603,17 @@ export function register(on) {
   })
 
   on('tool.call', { tool: ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {
+    const off = await isOff($).catch(() => false)
+    if (!off) {
+      try {
+        const file = e.file_path || e.notebook_path
+        if (file) await beforeEdit($, file)
+      } catch (err) {
+        logError($, 'before an edit', err)
+      }
+    }
     const result = await next(e)
-    if (await isOff($).catch(() => false)) return result
+    if (off) return result
     try {
       const file = e.file_path || e.notebook_path
       const ok = result && !result.deny && !result.isError
@@ -541,10 +631,20 @@ export function register(on) {
     return result
   })
 
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (S.turn) S.turn.ranBash = true
+    return next(e)
+  })
+
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       S.busy = true
       heartbeat($).catch((err) => logError($, 'heartbeat', err))
+      try {
+        if (!(await isOff($))) await turnSnapshot($)
+      } catch (err) {
+        logError($, 'turn snapshot', err)
+      }
     }
     return next(e)
   })
@@ -555,6 +655,7 @@ export function register(on) {
     try {
       S.busy = false
       if (await isOff($)) return result
+      await absorbShellChanges($)
       await heartbeat($)
       await refresh($)
       let files = 0
@@ -580,8 +681,14 @@ export function register(on) {
         }
       }
       if (await isOff($)) return next(e)
+      const context = []
+      if (!S.noted) {
+        S.noted = true
+        context.push(SESSION_NOTE)
+      }
       const notes = await takeNotes($)
-      if (notes) return next({ ...e, context: [...(e.context ?? []), notes] })
+      if (notes) context.push(notes)
+      if (context.length) return next({ ...e, context: [...(e.context ?? []), ...context] })
     } catch (err) {
       logError($, 'reading notes', err)
     }

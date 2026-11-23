@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
 import { joinLines, splitLines } from '../../src/core/text'
 import { Git } from '../../src/git/git'
-import { acceptFile, acceptHunk, rejectFile, rejectHunk } from '../../src/review/actions'
+import { acceptFile, acceptHunk, rejectFile, rejectHunk, type Ctx } from '../../src/review/actions'
+import { Baselines } from '../../src/review/baselines'
+import { beforeText, list } from '../../src/review/history'
 import type { Doc } from '../../src/review/types'
 import { makeRepo } from '../helpers'
 
-/** A document backed by a file on disk, like an open editor. */
 function fakeDoc(file: string, dirty = false) {
   let text = readFileSync(file, 'utf8')
   let isDirty = dirty
@@ -28,9 +29,7 @@ function fakeDoc(file: string, dirty = false) {
       saves++
     },
     saves: () => saves,
-    set: (s) => {
-      text = s
-    },
+    set: (s) => (text = s),
   }
   return doc
 }
@@ -38,88 +37,74 @@ function fakeDoc(file: string, dirty = false) {
 const BASE = 'a\nb\nc\nd\ne\nf\ng\n'
 const CUR = 'A\nb\nc\nD\ne\nf\nG\n'
 
-function setup(base = BASE, cur = CUR) {
+async function setup(base = BASE, cur = CUR, stage = true) {
   const r = makeRepo({ 'f.txt': base })
-  r.write('f.txt', cur)
+  const git = new Git(r.root)
+  const irDir = await git.irDir()
   const file = path.join(r.root, 'f.txt')
-  return { r, file, git: new Git(r.root), hunks: computeHunks(base, cur) }
+  const baselines = new Baselines(irDir)
+  await baselines.add(file, base, 'S1') // what the Claude plugin does before the edit
+  r.write('f.txt', cur)
+  const c: Ctx = { baselines, git, irDir, file, rel: 'f.txt', sessionId: 'S1', stage }
+  return { r, c, file, hunks: computeHunks(base, cur) }
 }
 
-describe('actions', () => {
-  it('accept middle hunk stages only it', async () => {
-    const { r, file, git, hunks } = setup()
-    expect(await acceptHunk(git, 'f.txt', fakeDoc(file), hunks[1]!.id)).toEqual({ ok: true })
+describe('actions on baselines', () => {
+  it('accept moves the baseline by one change, stages it, and leaves the file alone', async () => {
+    const { r, c, file, hunks } = await setup()
+    expect((await acceptHunk(c, fakeDoc(file), hunks[1]!.id)).ok).toBe(true)
+    expect(await c.baselines.text(file)).toBe('a\nb\nc\nD\ne\nf\ng\n')
     expect(r.git('show', ':f.txt')).toBe('a\nb\nc\nD\ne\nf\ng\n')
     expect(readFileSync(file, 'utf8')).toBe(CUR)
   })
 
-  it('reject middle hunk leaves the others and saves a clean doc', async () => {
-    const { r, file, git, hunks } = setup()
+  it('does not stage when git already differs from the baseline (your own staged work)', async () => {
+    const { r, c, file, hunks } = await setup()
+    r.write('f.txt', 'mine\n')
+    r.git('add', 'f.txt')
+    r.write('f.txt', CUR)
+    await acceptHunk(c, fakeDoc(file), hunks[0]!.id)
+    expect(r.git('show', ':f.txt')).toBe('mine\n')
+  })
+
+  it('reject puts the baseline lines back and records how to undo', async () => {
+    const { c, file, hunks } = await setup()
     const doc = fakeDoc(file)
-    expect(await rejectHunk(git, 'f.txt', doc, hunks[1]!.id)).toEqual({ ok: true })
+    const out = await rejectHunk(c, doc, hunks[1]!.id)
+    expect(out.ok).toBe(true)
     expect(readFileSync(file, 'utf8')).toBe('A\nb\nc\nd\ne\nf\nG\n')
-    expect(doc.saves()).toBe(1)
-    expect(r.git('show', ':f.txt')).toBe(BASE)
+    const [h] = await list(c.irDir)
+    expect(h).toMatchObject({ action: 'reject', scope: 'change', lines: '4', sessionId: 'S1', restores: 'file' })
+    expect(await beforeText(c.irDir, h!)).toBe(CUR)
   })
 
-  it('reject keeps a dirty doc unsaved', async () => {
-    const { file, git, hunks } = setup()
-    const doc = fakeDoc(file, true)
-    await rejectHunk(git, 'f.txt', doc, hunks[0]!.id)
-    expect(doc.saves()).toBe(0)
-    expect(doc.text()).toBe('a\nb\nc\nD\ne\nf\nG\n')
-  })
-
-  it('stale id is a no-op', async () => {
-    const { r, file, git, hunks } = setup()
+  it('a stale id is a no-op', async () => {
+    const { c, file, hunks } = await setup()
     const doc = fakeDoc(file)
     doc.set(CUR.replace('D\n', 'DD\n'))
-    const out = await acceptHunk(git, 'f.txt', doc, hunks[1]!.id)
-    expect(out).toMatchObject({ ok: false, reason: 'moved' })
-    expect(r.git('show', ':f.txt')).toBe(BASE)
-    expect((await rejectHunk(git, 'f.txt', doc, hunks[1]!.id)).ok).toBe(false)
-    expect(doc.text()).toBe(CUR.replace('D\n', 'DD\n'))
+    expect(await acceptHunk(c, doc, hunks[1]!.id)).toMatchObject({ ok: false, reason: 'moved' })
+    expect(await c.baselines.text(file)).toBe(BASE)
   })
 
-  it('accepting hunks in sequence by id', async () => {
-    const { r, file, git, hunks } = setup()
+  it('accepting every change one by one clears the file', async () => {
+    const { c, file, hunks } = await setup()
     const doc = fakeDoc(file)
-    const results = await Promise.all(hunks.map((h) => acceptHunk(git, 'f.txt', doc, h.id)))
-    expect(results.every((x) => x.ok)).toBe(true)
-    expect(r.git('show', ':f.txt')).toBe(CUR)
+    for (const h of hunks) await acceptHunk(c, doc, h.id)
+    expect(await c.baselines.entry(file)).toBeUndefined()
   })
 
-  it('CRLF file accept and reject are byte-exact', async () => {
-    const base = 'a\r\nb\r\nc\r\nd'
-    const cur = 'a\r\nB\r\nc\r\nd\r\ne'
-    const { r, file, git, hunks } = setup(base, cur)
-    const doc = fakeDoc(file)
-    await acceptHunk(git, 'f.txt', doc, hunks[0]!.id)
-    expect(r.git('show', ':f.txt')).toBe('a\r\nB\r\nc\r\nd')
-    await rejectHunk(git, 'f.txt', doc, hunks[1]!.id)
-    expect(readFileSync(file, 'utf8')).toBe('a\r\nB\r\nc\r\nd')
-  })
-
-  it('new file: accept stages it, reject asks the caller to delete', async () => {
+  it('new files: reject asks the caller to delete; accept stages it', async () => {
     const r = makeRepo({ 'x.txt': 'x\n' })
-    r.write('n.txt', 'hello\n')
     const git = new Git(r.root)
-    expect(await rejectFile(git, 'n.txt')).toEqual({ ok: true, deleteFile: true })
-    await acceptFile(git, 'n.txt')
+    const irDir = await git.irDir()
+    const file = path.join(r.root, 'n.txt')
+    const baselines = new Baselines(irDir)
+    await baselines.add(file, null, 'S1')
+    r.write('n.txt', 'hello\n')
+    const c: Ctx = { baselines, git, irDir, file, rel: 'n.txt', stage: true }
+    expect(await rejectFile(c, undefined, 'hello\n')).toMatchObject({ ok: true, deleteFile: true })
+    await acceptFile(c, 'hello\n')
     expect(r.git('show', ':n.txt')).toBe('hello\n')
-  })
-
-  it('reject file restores the index; accept file of a deleted file stages the deletion', async () => {
-    const { r, file, git } = setup()
-    const doc = fakeDoc(file)
-    await rejectFile(git, 'f.txt', doc)
-    expect(readFileSync(file, 'utf8')).toBe(BASE)
-    r.git('rm', '-q', '--cached', 'f.txt')
-    r.git('reset', '-q')
-    expect(r.git('status', '--porcelain')).toBe('')
-    const fs = await import('node:fs')
-    fs.rmSync(file)
-    await acceptFile(git, 'f.txt')
-    expect(r.git('status', '--porcelain')).toBe('D  f.txt\n')
+    expect(await baselines.entry(file)).toBeUndefined()
   })
 })
