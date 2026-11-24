@@ -1,7 +1,7 @@
 // Claude plan usage (5-hour and weekly limits), read from the Claude account the same way Claude Code's
 // /usage does: the OAuth token Claude Code keeps (macOS Keychain "Claude Code-credentials", elsewhere
 // ~/.claude/.credentials.json) and GET https://api.anthropic.com/api/oauth/usage. Works whether you use
-// Claude in a terminal or in the desktop app. Opt-in (inlineReview.accountUsage): macOS asks once whether
+// Claude in a terminal or in the desktop app. Opt-in (remembered in the extension's global state, not a setting): macOS asks once whether
 // the editor may read that Keychain item. The token is never stored or refreshed here.
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
@@ -52,17 +52,24 @@ export class AccountUsage implements vscode.Disposable {
   ) {
     this.subs.push(
       vscode.window.onDidChangeWindowState((w) => w.focused && void this.read()),
-      vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('inlineReview.accountUsage')) void this.read(true)
-      }),
       vscode.commands.registerCommand('inlineReview.refreshUsage', () => this.read(true)),
     )
     this.timer = setInterval(() => void this.read(), EVERY_MS)
     void this.read()
   }
 
+  /** The switch lives in globalState: a setting can fail to register when an editor (Cursor) keeps an old manifest */
+  static memento: vscode.Memento | undefined
+  static isOn(): boolean {
+    return (
+      !!AccountUsage.memento?.get<boolean>('inlineReview.accountUsage') || config().get<boolean>('accountUsage', false)
+    )
+  }
+  static async setOn(on: boolean): Promise<void> {
+    await AccountUsage.memento?.update('inlineReview.accountUsage', on)
+  }
   private on(): boolean {
-    return config().get<boolean>('accountUsage', false)
+    return AccountUsage.isOn()
   }
 
   async read(force = false): Promise<void> {

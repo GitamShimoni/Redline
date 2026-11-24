@@ -40,6 +40,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   registerCockpit(ctx, store, threads, sidebar, log)
   registerHistory(ctx, store, log)
   registerControls(ctx, store, log)
+  AccountUsage.memento = ctx.globalState
   ctx.subscriptions.push(new AccountUsage(store, log))
   ctx.subscriptions.push(new PreviewGuard(store))
 }

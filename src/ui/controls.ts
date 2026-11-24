@@ -37,9 +37,6 @@ class Tree implements vscode.TreeDataProvider<Node> {
   getChildren(n?: Node): Node[] {
     return n ? [] : this.nodes
   }
-  getParent(): undefined {
-    return undefined
-  }
   getTreeItem(n: Node): vscode.TreeItem {
     const it = new vscode.TreeItem(n.label)
     it.id = n.id
@@ -98,7 +95,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   const usageRow = (s: Status): Node => {
-    const on = config().get<boolean>('accountUsage', false)
+    const on = AccountUsage.isOn()
     const snap = newestPlanSnapshot(store.allUsage() as never) as { fiveHourResetsAt?: number | null } | null
     const reset = snap?.fiveHourResetsAt
       ? ' · 5h resets ' +
@@ -198,7 +195,9 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       {
         id: 'reload',
         label: 'Reload window',
-        description: 'after installing an update',
+        description: /cursor/i.test(vscode.env.appName)
+          ? 'in Cursor, quit and reopen after an update'
+          : 'after installing an update',
         icon: 'refresh',
         command: { command: 'workbench.action.reloadWindow', args: [] },
       },
@@ -319,11 +318,16 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       'workbench.extensions.installExtension',
       vscode.Uri.file(path.join(s.source, s.vsix.name)),
     )
+    // Cursor keeps the old version's buttons and settings after a window reload (new code, old manifest):
+    // only quitting and reopening it picks up everything
+    const cursor = /cursor/i.test(vscode.env.appName)
     const go = await vscode.window.showInformationMessage(
-      `Installed Inline Review ${s.vsix.version}. Reload the window to use it.`,
-      'Reload now',
+      cursor
+        ? `Installed Inline Review ${s.vsix.version}. Quit Cursor (Cmd+Q) and open it again to use it: a window reload isn't enough in Cursor.`
+        : `Installed Inline Review ${s.vsix.version}. Reload the window to use it.`,
+      cursor ? 'Quit Cursor now' : 'Reload now',
     )
-    if (go) await vscode.commands.executeCommand('workbench.action.reloadWindow')
+    if (go) await vscode.commands.executeCommand(cursor ? 'workbench.action.quit' : 'workbench.action.reloadWindow')
   })
 
   reg('inlineReview.chooseSourceFolder', async () => {
@@ -342,10 +346,13 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
   reg('inlineReview.showLogs', () => log.show())
   reg('inlineReview.refreshControls', () => draw())
   reg('inlineReview.focusControls', async () => {
-    await vscode.commands.executeCommand('workbench.view.extension.inlineReview')
-    await draw()
-    const first = tree.nodes[0]
-    if (first) await view.reveal(first, { focus: true, select: false, expand: true })
+    // Every editor has <view>.focus, but some builds (Cursor) don't always: fall back to opening the sidebar
+    try {
+      await vscode.commands.executeCommand('inlineReview.controls.focus')
+    } catch {
+      await vscode.commands.executeCommand('workbench.view.extension.inlineReview')
+    }
+    schedule(0)
   })
 
   reg('inlineReview.enableAccountUsage', async () => {
@@ -363,7 +370,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       'Show usage',
     )
     if (go !== 'Show usage') return
-    await config().update('accountUsage', true, vscode.ConfigurationTarget.Global)
+    await AccountUsage.setOn(true)
     await vscode.commands.executeCommand('inlineReview.refreshUsage')
     schedule(1500)
   })
