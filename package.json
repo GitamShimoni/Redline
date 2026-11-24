@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -71,6 +71,11 @@
           "type": "string",
           "default": "~/Documents/inline-review",
           "description": "Folder with the Inline Review source: the Claude plugin and the newest .vsix are installed from here (Controls panel)."
+        },
+        "inlineReview.accountUsage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show your Claude plan usage (5-hour and weekly limits), read from your Claude account with Claude Code's sign-in on this computer."
         }
       }
     },
@@ -358,6 +363,16 @@
         "title": "Controls",
         "category": "Inline Review",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "inlineReview.enableAccountUsage",
+        "title": "Show Claude usage",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.refreshUsage",
+        "title": "Refresh Claude usage",
+        "category": "Inline Review"
       }
     ],
     "menus": {

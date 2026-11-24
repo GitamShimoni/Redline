@@ -5,7 +5,15 @@ import { describe, expect, it } from 'vitest'
 const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'))
 // Every command the code registers, read from the sources
 const ui = path.join(__dirname, '..', 'src', 'ui')
-const source = ['commands.ts', 'cockpit.ts', 'insets.ts', 'history.ts', 'controls.ts', 'previewGuard.ts']
+const source = [
+  'commands.ts',
+  'cockpit.ts',
+  'insets.ts',
+  'history.ts',
+  'controls.ts',
+  'previewGuard.ts',
+  'accountUsage.ts',
+]
   .map((f) => readFileSync(path.join(ui, f), 'utf8'))
   .join('\n')
 const ids = [

@@ -33,3 +33,21 @@ export function newestVsix(names: string[]): { name: string; version: string } |
   }
   return best
 }
+
+interface Window {
+  utilization?: number | null
+  resets_at?: string | null
+}
+
+/** The API's answer as a usage snapshot (the shape the status-line script writes). Pure. */
+export function snapshotFromApi(body: { five_hour?: Window | null; seven_day?: Window | null }, now: number) {
+  const secs = (t?: string | null) => (t ? Math.round(Date.parse(t) / 1000) : null)
+  return {
+    sessionId: 'account',
+    ts: now,
+    fiveHourPct: body.five_hour?.utilization ?? null,
+    sevenDayPct: body.seven_day?.utilization ?? null,
+    fiveHourResetsAt: secs(body.five_hour?.resets_at),
+    sevenDayResetsAt: secs(body.seven_day?.resets_at),
+  }
+}

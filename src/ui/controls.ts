@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import * as vscode from 'vscode'
 import { newestPlanSnapshot, usageText } from '../../claude-plugin/hooks/lib/usage.js'
 import { home, readText } from '../review/files'
+import { AccountUsage } from './accountUsage'
 import { insetsAvailable } from './insets'
 import { argvPath } from './insetModel'
 import type { Node } from './sidebarModel'
@@ -35,6 +36,9 @@ class Tree implements vscode.TreeDataProvider<Node> {
   }
   getChildren(n?: Node): Node[] {
     return n ? [] : this.nodes
+  }
+  getParent(): undefined {
+    return undefined
   }
   getTreeItem(n: Node): vscode.TreeItem {
     const it = new vscode.TreeItem(n.label)
@@ -73,7 +77,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     const plugins = path.join(home(), '.claude', 'plugins')
     const argv = (await readText(argvPath(vscode.env.appName, home()))) ?? ''
     const settings = (await readText(path.join(home(), '.claude', 'settings.json'))) ?? ''
-    const snap = newestPlanSnapshot(store.usage as never)
+    const snap = newestPlanSnapshot(store.allUsage() as never)
     return {
       source,
       sourceOk: !!pluginJson,
@@ -90,6 +94,33 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
             : 'off',
       usage: snap ? usageText(snap) : null,
       usageSetUp: settings.includes('inline-review'),
+    }
+  }
+
+  const usageRow = (s: Status): Node => {
+    const on = config().get<boolean>('accountUsage', false)
+    const snap = newestPlanSnapshot(store.allUsage() as never) as { fiveHourResetsAt?: number | null } | null
+    const reset = snap?.fiveHourResetsAt
+      ? ' · 5h resets ' +
+        new Date(snap.fiveHourResetsAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : ''
+    if (s.usage)
+      return {
+        id: 'usage',
+        label: `Claude usage: ${s.usage}`,
+        description: (AccountUsage.problem ? '⚠ ' + AccountUsage.problem : 'click to refresh') + reset,
+        tooltip: 'Your Claude plan limits: 5-hour window and week. Also at the bottom right of the status bar.',
+        icon: 'dashboard',
+        iconColor: 'ok',
+        command: { command: on ? 'inlineReview.refreshUsage' : 'inlineReview.enableAccountUsage', args: [] },
+      }
+    return {
+      id: 'usage',
+      label: 'Claude usage',
+      description: on ? '⚠ ' + (AccountUsage.problem ?? 'reading…') : 'click to show your 5-hour and weekly limits',
+      icon: 'dashboard',
+      iconColor: 'warn',
+      command: { command: on ? 'inlineReview.refreshUsage' : 'inlineReview.enableAccountUsage', args: [] },
     }
   }
 
@@ -184,21 +215,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
         iconColor: s.rich === 'on' ? 'ok' : 'warn',
         command: s.rich === 'off' ? { command: 'inlineReview.enableRichMode', args: [] } : undefined,
       },
-      {
-        id: 'usage',
-        label: s.usage ? `Claude usage: ${s.usage}` : 'Claude usage',
-        description: s.usage
-          ? 'from the newest Claude Code terminal session'
-          : s.usageSetUp
-            ? 'set up · shows after the next reply in a Claude Code terminal session'
-            : 'not tracked · click to set up',
-        tooltip:
-          'Read from Claude Code’s status line, which runs in terminal sessions (claude in a terminal). ' +
-          'Also shown at the bottom right of the status bar.',
-        icon: 'dashboard',
-        iconColor: s.usage ? 'ok' : 'warn',
-        command: s.usage ? undefined : { command: 'inlineReview.setupUsage', args: [] },
-      },
+      usageRow(s),
       {
         id: 'notes',
         label: "Add review notes to this repo's CLAUDE.md",
@@ -324,7 +341,32 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
 
   reg('inlineReview.showLogs', () => log.show())
   reg('inlineReview.refreshControls', () => draw())
-  reg('inlineReview.focusControls', () => vscode.commands.executeCommand('inlineReview.controls.focus'))
+  reg('inlineReview.focusControls', async () => {
+    await vscode.commands.executeCommand('workbench.view.extension.inlineReview')
+    await draw()
+    const first = tree.nodes[0]
+    if (first) await view.reveal(first, { focus: true, select: false, expand: true })
+  })
+
+  reg('inlineReview.enableAccountUsage', async () => {
+    const mac = process.platform === 'darwin'
+    const go = await vscode.window.showInformationMessage(
+      'Show your Claude plan usage (5-hour and weekly limits)?',
+      {
+        modal: true,
+        detail:
+          'The editor reads it from your Claude account every few minutes, with the sign-in Claude Code already has on this computer, the same way /usage does. Nothing is sent anywhere else.' +
+          (mac
+            ? '\n\nmacOS will ask whether the editor may use "Claude Code-credentials" from your Keychain: enter your Mac password and click Always Allow.'
+            : ''),
+      },
+      'Show usage',
+    )
+    if (go !== 'Show usage') return
+    await config().update('accountUsage', true, vscode.ConfigurationTarget.Global)
+    await vscode.commands.executeCommand('inlineReview.refreshUsage')
+    schedule(1500)
+  })
 
   ctx.subscriptions.push(
     store.onDidChangeShared(() => schedule(1000)),

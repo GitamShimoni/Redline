@@ -37,11 +37,11 @@ export class UsageBar implements vscode.Disposable {
 
   update(): void {
     if (!enabled()) return this.item.hide()
-    const snap = newestPlanSnapshot(this.store.usage as never)
+    const snap = newestPlanSnapshot(this.store.allUsage() as never)
     if (!snap) {
-      this.item.text = '◷ usage —'
-      this.item.tooltip = 'Claude plan usage isn’t tracked yet. Click to set it up.'
-      this.item.command = 'inlineReview.setupUsage'
+      this.item.text = '◷ Claude usage'
+      this.item.tooltip = 'Click to show your Claude plan usage (5-hour and weekly limits) here.'
+      this.item.command = 'inlineReview.enableAccountUsage'
       this.item.backgroundColor = undefined
       return this.item.show()
     }
@@ -52,7 +52,7 @@ export class UsageBar implements vscode.Disposable {
       t ? new Date(t * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
     this.item.text = '◷ ' + usageText(snap) + (stale ? ' (as of ' + at + ')' : '')
     this.item.tooltip = `Claude plan usage\n5-hour window resets ${reset(snap.fiveHourResetsAt)}\nWeekly resets ${reset(snap.sevenDayResetsAt)}\nUpdated ${at}`
-    this.item.command = 'inlineReview.focusSessions'
+    this.item.command = 'inlineReview.refreshUsage'
     this.item.backgroundColor =
       level === 'high'
         ? new vscode.ThemeColor('statusBarItem.errorBackground')

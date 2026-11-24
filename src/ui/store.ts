@@ -60,6 +60,16 @@ export class ReviewStore implements vscode.Disposable {
   registry: Registry = { worktrees: [] }
   sessions: SessionBeat[] = []
   usage: Array<Record<string, number | string | null>> = []
+  /** Plan usage read from the Claude account (see accountUsage.ts); null until read */
+  accountUsage: Record<string, number | string | null> | null = null
+  setAccountUsage(u: Record<string, number | string | null> | null): void {
+    this.accountUsage = u
+    this.sharedEmitter.fire()
+  }
+  /** Every usage snapshot: the status line's per session, and the account's. */
+  allUsage(): Array<Record<string, number | string | null>> {
+    return this.accountUsage ? [...this.usage, this.accountUsage] : this.usage
+  }
   private sharedEmitter = new vscode.EventEmitter<void>()
   private offEmitter = new vscode.EventEmitter<string>()
   /** A file changed on disk in a repo where review is off (an agent or a tool wrote it). */

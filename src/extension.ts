@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import { registerHistory } from './ui/history'
 import { registerControls } from './ui/controls'
+import { AccountUsage } from './ui/accountUsage'
 import { PreviewGuard } from './ui/previewGuard'
 import { registerCockpit, UsageBar } from './ui/cockpit'
 import { registerCommands } from './ui/commands'
@@ -39,6 +40,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   registerCockpit(ctx, store, threads, sidebar, log)
   registerHistory(ctx, store, log)
   registerControls(ctx, store, log)
+  ctx.subscriptions.push(new AccountUsage(store, log))
   ctx.subscriptions.push(new PreviewGuard(store))
 }
 

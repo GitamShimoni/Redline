@@ -46,5 +46,16 @@ describe('controls', () => {
       ),
     ).toBe('0.5.0')
     expect(installedPluginVersion('{"plugins":{}}')).toBeUndefined()
+    const { snapshotFromApi } = await import('../../src/ui/controlsModel')
+    expect(
+      snapshotFromApi({ five_hour: { utilization: 35, resets_at: '2026-02-06T22:00:00+00:00' }, seven_day: null }, 1),
+    ).toEqual({
+      sessionId: 'account',
+      ts: 1,
+      fiveHourPct: 35,
+      sevenDayPct: null,
+      fiveHourResetsAt: 1770415200,
+      sevenDayResetsAt: null,
+    })
   })
 })
