@@ -33,3 +33,18 @@ describe('rich mode', () => {
     expect(withProposedApi('{\n}\n', 'a.b')).toBe('{\n\t"enable-proposed-api": ["a.b"]\n}\n')
   })
 })
+
+describe('controls', () => {
+  it('reads versions', async () => {
+    const { installedPluginVersion, newestVsix, newerVersion } = await import('../../src/ui/controlsModel')
+    expect(newerVersion('0.10.0', '0.9.1')).toBe(true)
+    expect(newerVersion('0.9.1', '0.9.1')).toBe(false)
+    expect(newestVsix(['inline-review-0.9.0.vsix', 'inline-review-0.10.0.vsix', 'x.vsix'])?.version).toBe('0.10.0')
+    expect(
+      installedPluginVersion(
+        JSON.stringify({ version: 2, plugins: { 'inline-review@inline-review': [{ version: '0.5.0' }] } }),
+      ),
+    ).toBe('0.5.0')
+    expect(installedPluginVersion('{"plugins":{}}')).toBeUndefined()
+  })
+})

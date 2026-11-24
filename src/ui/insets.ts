@@ -106,6 +106,7 @@ export class Insets implements vscode.Disposable {
           risk: riskFor(rev.rel, h.newLines.length, h.oldLines.length, flags),
           flags: [...new Set(flags.map((f) => FLAG_LABEL[f.kind]))],
           position: hunks.length > 1 ? `${index + 1} of ${hunks.length} in this file` : '',
+          tabSize: typeof ed.options.tabSize === 'number' ? ed.options.tabSize : 4,
         })
         inset.webview.onDidReceiveMessage((m: { cmd?: string }) => {
           const cmd = {

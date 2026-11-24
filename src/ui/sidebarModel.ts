@@ -13,6 +13,8 @@ export interface Node {
   iconColor?: string
   command?: { command: string; args: unknown[]; title?: string }
   contextValue?: string
+  /** a file path: the row gets the file's icon from the icon theme */
+  resourceUri?: string
   children?: Node[]
   expanded?: boolean
 }

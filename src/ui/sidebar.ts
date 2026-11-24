@@ -47,16 +47,20 @@ class Tree implements vscode.TreeDataProvider<Node> {
     it.description = n.description
     it.tooltip = n.tooltip
     it.contextValue = n.contextValue
+    if (n.resourceUri) {
+      it.resourceUri = vscode.Uri.file(n.resourceUri)
+      it.iconPath = vscode.ThemeIcon.File
+    }
     if (n.icon) {
-      const color =
-        n.iconColor === 'high'
-          ? new vscode.ThemeColor('errorForeground')
-          : n.iconColor === 'warn'
-            ? new vscode.ThemeColor('editorWarning.foreground')
-            : n.iconColor === 'ok'
-              ? new vscode.ThemeColor('testing.iconPassed')
-              : undefined
-      it.iconPath = new vscode.ThemeIcon(n.icon, color)
+      const name = {
+        high: 'errorForeground',
+        warn: 'editorWarning.foreground',
+        ok: 'testing.iconPassed',
+        add: 'gitDecoration.addedResourceForeground',
+        del: 'gitDecoration.deletedResourceForeground',
+        mod: 'gitDecoration.modifiedResourceForeground',
+      }[n.iconColor ?? '']
+      it.iconPath = new vscode.ThemeIcon(n.icon, name ? new vscode.ThemeColor(name) : undefined)
     }
     if (n.command)
       it.command = { command: n.command.command, title: n.command.title ?? n.label, arguments: n.command.args }

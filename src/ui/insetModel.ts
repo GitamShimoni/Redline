@@ -17,6 +17,8 @@ export function insetHtml(
     risk?: string
     flags?: string[]
     position?: string
+    /** the editor's tab size, so removed lines with tabs line up with the code */
+    tabSize?: number
   },
 ): string {
   const removed = h.oldLines
@@ -24,14 +26,17 @@ export function insetHtml(
   const more = removed.length - shown.length
   const k = (mac: string, other: string) => (opts.mac ? mac : other)
   const rows = shown
-    .map((l) => `<div class="row del"><span class="sign">−</span>${esc(stripEol(l)) || '&nbsp;'}</div>`)
+    // No sign and no padding: a removed line's text starts at the same column as the code under it,
+    // so indentation (Python!) reads the same. The red stripe is drawn over the left edge, not before it.
+    .map((l) => `<div class="row del">${esc(stripEol(l)) || '&nbsp;'}</div>`)
     .join('')
   const color = `rgb(${opts.rgb.join(',')})`
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
-  body { --rows: ${1 + shown.length + (more ? 1 : 0)}; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
+  body { --rows: ${1 + shown.length + (more ? 1 : 0)}; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size);
+         font-weight: var(--vscode-editor-font-weight); tab-size: ${opts.tabSize ?? 4}; -moz-tab-size: ${opts.tabSize ?? 4}; }
   .row { height: calc(100vh / var(--rows)); line-height: calc(100vh / var(--rows)); white-space: pre; overflow: hidden; }
   .bar { display: flex; align-items: center; gap: 6px; font-family: var(--vscode-font-family); font-size: 12px;
          border-left: 3px solid ${color}; padding-left: 8px; }
@@ -43,8 +48,7 @@ export function insetHtml(
   button:hover { filter: brightness(1.15); }
   .key { opacity: .75; font-weight: 400; margin-left: 4px; }
   .del { background: var(--vscode-diffEditor-removedLineBackground, rgba(230,70,70,.2)); color: var(--vscode-editor-foreground);
-         border-left: 3px solid var(--vscode-editorGutter-deletedBackground, #e05252); padding-left: 8px; }
-  .sign { color: var(--vscode-editorGutter-deletedBackground, #e05252); display: inline-block; width: 1.4em; }
+         box-shadow: inset 2px 0 0 var(--vscode-editorGutter-deletedBackground, #e05252); }
   .more { color: var(--vscode-descriptionForeground); padding-left: 11px; }
   .risk, .flag { font-size: 11px; border-radius: 3px; padding: 0 6px; line-height: 16px; white-space: nowrap; }
   .risk.high { background: var(--vscode-inputValidation-errorBackground, #5a1d1d); color: var(--vscode-errorForeground, #f48771); }

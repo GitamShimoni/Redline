@@ -2,7 +2,7 @@
   "name": "inline-review",
   "displayName": "Inline Review",
   "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -66,6 +66,11 @@
           "type": "boolean",
           "default": true,
           "description": "When you accept a change, also stage it in git (only if git's staged version is still the one before Claude's edit)."
+        },
+        "inlineReview.sourceFolder": {
+          "type": "string",
+          "default": "~/Documents/inline-review",
+          "description": "Folder with the Inline Review source: the Claude plugin and the newest .vsix are installed from here (Controls panel)."
         }
       }
     },
@@ -310,6 +315,49 @@
         "command": "inlineReview.addClaudeNotes",
         "title": "Add review notes to this repo's CLAUDE.md",
         "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.reviewSource",
+        "title": "Review changes (open source)",
+        "category": "Inline Review",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "inlineReview.installPlugin",
+        "title": "Install or update the Claude plugin",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.copyReloadPlugins",
+        "title": "Copy /reload-plugins",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.updateExtension",
+        "title": "Update the editor extension",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.chooseSourceFolder",
+        "title": "Choose the updates folder",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.showLogs",
+        "title": "Show logs",
+        "category": "Inline Review"
+      },
+      {
+        "command": "inlineReview.refreshControls",
+        "title": "Refresh",
+        "category": "Inline Review",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "inlineReview.focusControls",
+        "title": "Controls",
+        "category": "Inline Review",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -333,6 +381,11 @@
           "command": "inlineReview.next",
           "when": "inlineReview.hasPending",
           "group": "navigation@4"
+        },
+        {
+          "command": "inlineReview.reviewSource",
+          "when": "inlineReview.previewHasChanges",
+          "group": "navigation@-10"
         }
       ],
       "commandPalette": [
@@ -391,6 +444,14 @@
         {
           "command": "inlineReview.refreshHistory",
           "when": "false"
+        },
+        {
+          "command": "inlineReview.reviewSource",
+          "when": "inlineReview.previewHasChanges"
+        },
+        {
+          "command": "inlineReview.refreshControls",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -422,6 +483,16 @@
         {
           "command": "inlineReview.refreshHistory",
           "when": "view == inlineReview.history",
+          "group": "navigation@9"
+        },
+        {
+          "command": "inlineReview.focusControls",
+          "when": "view == inlineReview.sessions",
+          "group": "navigation@8"
+        },
+        {
+          "command": "inlineReview.refreshControls",
+          "when": "view == inlineReview.controls",
           "group": "navigation@9"
         }
       ],
@@ -597,6 +668,10 @@
         {
           "id": "inlineReview.worktrees",
           "name": "Worktrees"
+        },
+        {
+          "id": "inlineReview.controls",
+          "name": "Controls"
         }
       ]
     }

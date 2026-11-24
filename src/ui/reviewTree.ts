@@ -27,19 +27,30 @@ export interface ReviewInput {
   readyForPr: string[]
 }
 
-const RISK_ICON: Record<Risk, string> = { high: 'error', medium: 'warning', low: 'circle-small-filled' }
-const RISK_COLOR: Record<Risk, string | undefined> = { high: 'high', medium: 'warn', low: undefined }
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 export const blockKey = (b: Block) => b.fsPath + ':' + (b.hunk ? b.hunk.id : b.kind)
 
 function counts(bs: Block[]): string {
   const files = new Set(bs.map((b) => b.fsPath)).size
-  return `${plural(bs.length, 'change')} · ${plural(files, 'file')}`
+  return files > 1 ? `${plural(bs.length, 'change')} in ${plural(files, 'file')}` : plural(bs.length, 'change')
 }
 
 function worst(bs: Block[]): Risk {
   return bs.some((b) => b.risk === 'high') ? 'high' : bs.some((b) => b.risk === 'medium') ? 'medium' : 'low'
+}
+
+const RISK_TEXT: Record<Risk, string> = { high: '⚠ high risk', medium: '⚠ check', low: '' }
+
+/** The line a change is best recognised by: its first non-empty new line, else what it removed. */
+function snippet(b: Block): string {
+  const h = b.hunk
+  if (!h) return b.kind === 'deleted' ? 'File deleted' : b.kind === 'conflict' ? 'Merge conflict' : 'Whole file'
+  const clean = (l: string) => l.trim().replace(/\s+/g, ' ')
+  const added = h.newLines.map(clean).find(Boolean)
+  if (added) return added.slice(0, 70)
+  const removed = h.oldLines.map(clean).find(Boolean)
+  return removed ? 'Removed: ' + removed.slice(0, 60) : 'Blank lines'
 }
 
 function blockNode(b: Block, current?: string): Node {
@@ -48,23 +59,26 @@ function blockNode(b: Block, current?: string): Node {
     ? h.newLines.length > 1
       ? `L${h.newStart + 1}–${h.newStart + h.newLines.length}`
       : `L${h.newStart + 1}`
-    : b.kind === 'deleted'
-      ? 'file deleted'
-      : b.kind === 'conflict'
-        ? 'merge conflict'
-        : 'whole file'
+    : ''
   const flags = [...new Set(b.flags.map((f) => FLAG_LABEL[f.kind]))]
-  const first = h ? (h.newLines[0] ?? h.oldLines[0] ?? '').trim().replace(/\s+/g, ' ').slice(0, 60) : ''
   const here = current === blockKey(b)
+  const kind = b.removed && !b.added ? 'del' : b.added && !b.removed ? 'add' : 'mod'
   return {
     id: 'b:' + blockKey(b),
-    label: (here ? '▶ ' : '') + lines,
-    description: [`+${b.added} −${b.removed}`, ...flags, first].filter(Boolean).join(' · '),
-    tooltip: [b.rel + ' ' + lines, `risk: ${b.risk}`, ...b.flags.map((f) => `⚑ ${FLAG_LABEL[f.kind]}: ${f.text}`)].join(
-      '\n',
-    ),
-    icon: RISK_ICON[b.risk],
-    iconColor: RISK_COLOR[b.risk],
+    label: snippet(b),
+    description: [lines, `+${b.added} −${b.removed}`, RISK_TEXT[b.risk], ...flags.map((f) => '⚑ ' + f)]
+      .filter(Boolean)
+      .join('  '),
+    tooltip: [
+      `${b.rel} ${lines}  (+${b.added} −${b.removed})`,
+      b.risk !== 'low' ? `Risk: ${b.risk}` : '',
+      ...b.flags.map((f) => `⚑ ${FLAG_LABEL[f.kind]}: ${f.text}`),
+      here ? 'You are here' : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    icon: here ? 'debug-stackframe' : kind === 'add' ? 'diff-added' : kind === 'del' ? 'diff-removed' : 'diff-modified',
+    iconColor: here ? 'warn' : b.risk === 'high' ? 'high' : kind,
     contextValue: h ? 'block' : 'block-file',
     command: { command: 'inlineReview.openBlock', args: [b.fsPath, h ? h.id : null] },
   }
@@ -117,31 +131,37 @@ export function reviewTree(input: ReviewInput): { nodes: Node[]; message: string
       const sessionNodes: Node[] = []
       for (const [sid, sb] of group(wb, (b) => b.sessionId ?? '')) {
         const s = input.sessions.find((x) => x.sessionId === sid)
+        const raw = s?.title?.replace(/\s+/g, ' ').trim()
         const title = sid
-          ? s?.title
-            ? `“${s.title}”`
+          ? raw
+            ? raw.length > 48
+              ? raw.slice(0, 47) + '…'
+              : raw
             : 'Claude session ' + sid.slice(0, 8)
-          : 'Not from Claude (your edits, or a tool)'
-        const state = !sid ? '' : s?.state === 'busy' ? '● working' : s?.state === 'idle' ? '○ idle' : '◌ closed'
+          : 'Other changes'
+        const state = !sid ? '' : s?.state === 'busy' ? '● working' : s?.state === 'idle' ? 'idle' : 'closed'
         const ctx = s?.ctx != null ? `ctx ${Math.round(s.ctx)}%` : ''
         const here = sid && sid === currentSession
         const fileNodes: Node[] = []
         for (const [fsPath, fb] of group(sb, (b) => b.fsPath)) {
           const add = fb.reduce((n, b) => n + b.added, 0)
           const rem = fb.reduce((n, b) => n + b.removed, 0)
-          const risk = worst(fb)
+          const rel = fb[0]!.rel
+          const cut = rel.lastIndexOf('/')
+          const dir = cut > 0 ? rel.slice(0, cut) : ''
           fileNodes.push({
             id: `f:${sid}:${fsPath}`,
-            label: fb[0]!.rel,
+            label: rel.slice(cut + 1),
             description: [
               `+${add} −${rem}`,
-              plural(fb.length, 'change'),
-              risk !== 'low' ? (risk === 'high' ? '⚠ high risk' : 'medium risk') : '',
+              fb.length > 1 ? plural(fb.length, 'change') : '',
+              RISK_TEXT[worst(fb)],
+              dir,
             ]
               .filter(Boolean)
-              .join(' · '),
-            icon: RISK_ICON[risk],
-            iconColor: RISK_COLOR[risk],
+              .join('  '),
+            tooltip: `${rel}\n+${add} −${rem} in ${plural(fb.length, 'change')}`,
+            resourceUri: fsPath,
             contextValue: 'file',
             // Open by default so every change is one click away (collapsed only in very large reviews)
             expanded: total <= 60 || fb.some((b) => blockKey(b) === current),
@@ -150,12 +170,13 @@ export function reviewTree(input: ReviewInput): { nodes: Node[]; message: string
         }
         sessionNodes.push({
           id: `s:${root}:${sid}`,
-          label: (here ? '▶ ' : '') + title,
-          description: [state, ctx, counts(sb), here ? 'you are here' : ''].filter(Boolean).join(' · '),
+          label: title,
+          description: [here ? '▶ reviewing' : '', state, counts(sb), ctx].filter(Boolean).join(' · '),
           tooltip: sid
             ? `Claude session ${sid}\n${s?.title ?? ''}`
             : 'Changes no Claude session recorded: your own edits, or a tool or shell command.',
-          icon: sid ? 'comment-discussion' : 'person',
+          icon: sid ? (s?.state === 'busy' ? 'loading~spin' : 'sparkle') : 'person',
+          iconColor: here ? 'warn' : undefined,
           contextValue: sid ? 'session' : 'session-unknown',
           expanded: true,
           children: fileNodes,
@@ -172,14 +193,19 @@ export function reviewTree(input: ReviewInput): { nodes: Node[]; message: string
         children: sessionNodes,
       })
     }
-    repoNodes.push({
-      id: 'r:' + repo,
-      label: repo,
-      description: counts(rb),
-      icon: 'repo',
-      expanded: true,
-      children: wtNodes,
-    })
+    // One worktree in a repository: no separate repository row
+    if (wtNodes.length === 1) {
+      const w = wtNodes[0]!
+      repoNodes.push({ ...w, tooltip: `${repo}\n${w.tooltip}` })
+    } else
+      repoNodes.push({
+        id: 'r:' + repo,
+        label: repo,
+        description: counts(rb),
+        icon: 'repo',
+        expanded: true,
+        children: wtNodes,
+      })
   }
   return { total, message: `${plural(total, 'change')} left to review in ${plural(files, 'file')}`, nodes: repoNodes }
 }

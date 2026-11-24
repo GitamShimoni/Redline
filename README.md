@@ -23,9 +23,14 @@ Review an AI agent's changes **inline in VS Code or Cursor**, the way Cursor's a
 ### The sidebar (Inline Review icon in the activity bar)
 
 - **Review:** everything left to review, as repository → worktree → **Claude session** (named by the request you gave it, with working/idle and context %) → file → each change. The icon shows a badge with how many changes are left, the top says "12 changes left to review in 5 files", and when you're done it says **✓ Nothing left to review**. Click a change to jump to it; ✓ / ✕ on any row accepts or rejects that change, file, session's work or worktree. The session you're reviewing right now is marked ▶ "you are here". Each change shows its **risk** (High/Medium) and **red flags** (possible secret, debug output, new TODO, swallowed error, commented-out code).
+- **Controls:** everything in one place, with live status: turn review on/off, install or update the Claude plugin (runs the `claude plugin …` commands in a terminal), copy `/reload-plugins`, update the editor extension from the newest `.vsix` in your inline-review folder and reload, rich mode, usage tracking, review notes for CLAUDE.md, logs. The ⚙ at the top of the Review panel jumps there.
 - **History:** every accept and reject, newest first. Hover a row and click ↶ to undo it: an undone accept is up for review again (and unstaged), an undone reject puts Claude's change back.
 - **Pull requests:** open PRs of each repo, split into **→ main** and **→ staging**, with checks status. Needs the GitHub CLI (`gh`), logged in.
 - **Worktrees:** every worktree with its status (`merged ✓`, `closed`, `PR open`, `dirty`, `unpushed`, `missing folder`). **Clean up** removes merged/closed ones that are clean and pushed, and prunes missing folders. It never uses `--force` and lists exactly what it will do first.
+
+### Markdown and plan files
+
+A rendered view (Markdown preview, a plan view) can't show Accept / Reject. When one shows a file with changes, the status bar says **Review changes in <file>** (and the preview's title bar has a ⧉ button): one click opens the source at the first change.
 
 ### Usage and context, always visible
 

@@ -54,19 +54,24 @@ describe('review tree', () => {
       readyForPr: [],
     })
     expect(t.message).toBe('4 changes left to review in 3 files')
-    const repo = t.nodes[0]!
-    expect([repo.label, repo.description]).toEqual(['repo', '4 changes · 3 files'])
-    const sessions = repo.children![0]!.children!
+    // one worktree in the repo: the worktree is the top row
+    const wt = t.nodes[0]!
+    expect([wt.label, wt.description]).toEqual(['🟦 x', '4 changes in 3 files'])
+    const sessions = wt.children!
     expect(sessions.map((s) => [s.label, s.description])).toEqual([
-      ['▶ “add the kling provider”', '● working · ctx 61% · 2 changes · 1 file · you are here'],
-      ['“fix staging seed”', '○ idle · 1 change · 1 file'],
-      ['Not from Claude (your edits, or a tool)', '1 change · 1 file'],
+      ['add the kling provider', '▶ reviewing · ● working · 2 changes · ctx 61%'],
+      ['fix staging seed', 'idle · 1 change'],
+      ['Other changes', '1 change'],
     ])
     const file = sessions[0]!.children![0]!
-    expect(file.description).toBe('+2 −2 · 2 changes · medium risk')
-    expect(file.children!.map((b) => [b.label, b.description])).toEqual([
-      ['L1', '+1 −1 · A'],
-      ['▶ L4', '+1 −1 · debug output · console.log(1)'],
+    expect([file.label, file.description, file.resourceUri]).toEqual([
+      'a.ts',
+      '+2 −2  2 changes  ⚠ check',
+      '/wt/x/a.ts',
+    ])
+    expect(file.children!.map((b) => [b.label, b.description, b.icon])).toEqual([
+      ['A', 'L1  +1 −1', 'diff-modified'],
+      ['console.log(1)', 'L4  +1 −1  ⚠ check  ⚑ debug output', 'debug-stackframe'],
     ])
     expect(file.children![1]!.command).toEqual({ command: 'inlineReview.openBlock', args: ['/wt/x/a.ts', h2!.id] })
   })
