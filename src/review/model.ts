@@ -99,6 +99,12 @@ export class ReviewModel {
   async refreshRepo(root: string): Promise<void> {
     const repo = this.repos.get(root)
     if (!repo) return
+    // A worktree folder that was removed (git worktree remove, rm -rf): forget it, or every file in it
+    // would show as deleted
+    if (!(await exists(root))) {
+      this.repos.delete(root)
+      return
+    }
     const gen = ++repo.generation
     const bl = await this.baselines(root)
     const manifest = bl ? await bl.manifest() : { files: {} }
@@ -224,5 +230,14 @@ export class ReviewModel {
     await repo.git.setActive(false)
     await (await this.baselines(root))?.dropAll()
     await this.refreshRepo(root)
+  }
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await fs.stat(p)
+    return true
+  } catch {
+    return false
   }
 }

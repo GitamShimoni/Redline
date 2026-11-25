@@ -214,6 +214,13 @@ export class ReviewStore implements vscode.Disposable {
       sharedTimer = setTimeout(() => void this.refreshShared(), 200)
     }
     const poll = setInterval(() => void this.refreshShared(), 30_000)
+    // Changes made outside this window's folders (another worktree, a shell in Claude: git restore, rm) don't
+    // reach the file watcher: re-read repos under review every few seconds while the window is in front
+    const review = setInterval(() => {
+      if (!vscode.window.state.focused || !enabled()) return
+      for (const r of this.model.roots()) if (this.model.isActive(r)) this.scheduleRepo(r)
+    }, 8000)
+    this.disposables.push({ dispose: () => clearInterval(review) })
     this.disposables.push(
       shared,
       shared.onDidCreate(onShared),
@@ -406,7 +413,7 @@ export class ReviewStore implements vscode.Disposable {
     void vscode.commands.executeCommand(
       'setContext',
       'redline.fileHasPending',
-      !!rev && (rev.hunks.length > 0 || rev.status === 'binary' || rev.status === 'tooLarge'),
+      !!rev && (rev.hunks.length > 0 || ['binary', 'tooLarge', 'added'].includes(rev.status)),
     )
     this.emitter.fire()
   }

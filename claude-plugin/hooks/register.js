@@ -35,6 +35,8 @@ const S = {
   cwd: '',
   /** Where Claude's Bash shell is now (it keeps the directory between calls). */
   editor: 'code',
+  /** macOS (apps open by name with `open -a`); null until checked */
+  darwin: null,
   busy: false,
   prompt: '',
   /** The session's first request: how the editor names this session. */
@@ -397,6 +399,11 @@ async function openInEditor($) {
   const reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
   if (reg.worktrees.length) {
     await writeWorkspace($, reg)
+    // On a Mac, open the app by name: the `code` command on PATH is often Cursor's (Cursor can install one)
+    const app = S.editor === 'cursor' ? 'Cursor' : 'Visual Studio Code'
+    if (S.darwin === null) S.darwin = ((await run($, ['uname', '-s'])) || '').trim() === 'Darwin'
+    const mac = S.darwin ? await $.process.run(['open', '-a', app, ws], { timeoutMs: 15000 }).catch(() => null) : null
+    if (mac && mac.exitCode === 0) return
     const r = await $.process.run([S.editor, ws], { timeoutMs: 15000 }).catch(() => null)
     if (r && r.exitCode === 0) return
   }

@@ -237,6 +237,9 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     )
     if (out.ok && out.restoreText !== undefined) {
       await vscode.workspace.fs.writeFile(f.uri, new TextEncoder().encode(out.restoreText))
+      // A deleted file was shown as its old text: show the restored file instead
+      if (vscode.window.activeTextEditor?.document.uri.scheme === IndexContent.scheme)
+        await vscode.window.showTextDocument(f.uri, { preview: false })
     } else if (out.ok && out.deleteFile) {
       const ok =
         confirmed ||

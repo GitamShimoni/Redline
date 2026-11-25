@@ -6,7 +6,7 @@ import { stripEol } from '../core/text'
 import { readWhy } from '../review/files'
 import { anchorLine, fileLabel, hoverMarkdown, hunkCovers, planDecorations, positionLabel, type WhyInfo } from './plan'
 import { config, enabled, isKilled, type ReviewStore } from './store'
-import { richMode } from './insets'
+import { deletedFile, richMode } from './insets'
 
 const color = (id: string) => new vscode.ThemeColor(id)
 const rgba = (rgb: number[], a: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`
@@ -124,6 +124,27 @@ export class Lenses implements vscode.CodeLensProvider {
 
   provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
     if (!config().get<boolean>('codeLens', true) || richMode()) return []
+    const del = deletedFile(this.store, doc.uri)
+    if (del) {
+      const range = new vscode.Range(0, 0, 0, 0)
+      const fileUri = vscode.Uri.file(del.fsPath).toString()
+      return [
+        new vscode.CodeLens(range, {
+          title: this.store.labelOf(del.root) + ' · Deleted file',
+          command: 'redline.list',
+        }),
+        new vscode.CodeLens(range, {
+          title: '✅ Accept (keep deleted)',
+          command: 'redline.acceptFile',
+          arguments: [fileUri],
+        }),
+        new vscode.CodeLens(range, {
+          title: '❌ Reject (restore)',
+          command: 'redline.rejectFile',
+          arguments: [fileUri],
+        }),
+      ]
+    }
     const rev = this.store.review(doc.uri)
     if (!rev) return []
     const uri = doc.uri.toString()

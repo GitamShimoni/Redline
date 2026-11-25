@@ -22,7 +22,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     new StatusBar(store),
     new ReviewBar(store),
     new UsageBar(store),
-    vscode.languages.registerCodeLensProvider(files, new Lenses(store)),
+    vscode.languages.registerCodeLensProvider([files, { scheme: 'redline-index' }], new Lenses(store)),
     vscode.languages.registerHoverProvider(files, new Hovers(store)),
     vscode.workspace.registerTextDocumentContentProvider(IndexContent.scheme, new IndexContent(store)),
     vscode.window.onDidChangeActiveTextEditor((ed) => ed && store.scheduleDoc(ed.document)),

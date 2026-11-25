@@ -49,6 +49,36 @@ describe('ReviewModel on baselines', () => {
     expect(await bl.entry(file)).toBeUndefined()
   })
 
+  it('Claude adds and edits, then reverts (git restore, rm): nothing is left to review', async () => {
+    const { r, m, bl } = await withBaseline({ 'a.txt': 'a\n' })
+    const a = path.join(r.root, 'a.txt')
+    const n = path.join(r.root, 'new.txt')
+    await bl.add(a, 'a\n')
+    r.write('a.txt', 'a\nclaude\n')
+    await bl.add(n, null)
+    r.write('new.txt', 'n\n')
+    await m.refreshRepo(r.root)
+    expect(m.pendingFiles()).toHaveLength(2)
+    r.git('restore', 'a.txt')
+    const fs = await import('node:fs')
+    fs.rmSync(n)
+    await m.refreshRepo(r.root)
+    expect(m.pendingFiles()).toEqual([])
+  })
+
+  it('a worktree folder that was removed is forgotten, not shown as every file deleted', async () => {
+    const { r, m, bl } = await withBaseline({ 'a.txt': 'a\n' })
+    await bl.add(path.join(r.root, 'a.txt'), 'a\n')
+    r.write('a.txt', 'b\n')
+    await m.refreshRepo(r.root)
+    expect(m.pendingFiles()).toHaveLength(1)
+    const fs = await import('node:fs')
+    fs.rmSync(r.root, { recursive: true, force: true })
+    await m.refreshRepo(r.root)
+    expect(m.pendingFiles()).toEqual([])
+    expect(m.roots()).not.toContain(r.root)
+  })
+
   it('new and deleted files', async () => {
     const { r, m, bl } = await withBaseline({ 'gone.txt': 'g\n' })
     await bl.add(path.join(r.root, 'new.txt'), null)

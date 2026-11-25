@@ -75,22 +75,29 @@ export class Insets implements vscode.Disposable {
 
   private draw(ed: vscode.TextEditor): void {
     const on = richMode()
-    const rev = on ? this.store.review(ed.document.uri) : undefined
+    // A deleted file is shown as its old text (a read-only redline-index: document): red, with one block
+    const del = deletedFile(this.store, ed.document.uri)
+    ed.setDecorations(DELETED_LINES, del ? [new vscode.Range(0, 0, Math.max(0, ed.document.lineCount - 1), 0)] : [])
+    const rev = on && !del ? this.store.review(ed.document.uri) : undefined
+    const root = del ? (on ? del.root : undefined) : rev?.root
+    const rel = del?.rel ?? rev?.rel ?? ''
     // A new empty file (or a binary / too large one) has no lines to show: one block for the whole file
-    const whole = !!rev && !rev.hunks.length && WHOLE_FILE[rev.status] !== undefined
+    const whole = !!del || (!!rev && !rev.hunks.length && WHOLE_FILE[rev.status] !== undefined)
+    const note = del ? 'Deleted file' : rev ? WHOLE_FILE[rev.status] : undefined
     const hunks = whole ? [fileHunk()] : (rev?.hunks ?? [])
     const keys = this.store.model.pendingFiles().map((f) => f.fsPath)
     const fileAt: [number, number] = [keys.indexOf(ed.document.uri.fsPath) + 1, keys.length]
-    const sig = JSON.stringify([rev?.root, rev?.status, fileAt, hunks.map((h) => h.id + '@' + h.newStart)])
+    const sig = JSON.stringify([root, del ? 'deleted' : rev?.status, fileAt, hunks.map((h) => h.id + '@' + h.newStart)])
     const cur = this.byEditor.get(ed)
     if (cur && cur.sig === sig) return
     for (const i of cur?.insets ?? []) i.dispose()
     const insets: Inset[] = []
-    if (rev) {
+    if (root) {
       const api = vscode.window as unknown as InsetApi
-      const label = this.store.labelOf(rev.root)
-      const rgb = paletteEntry(this.store.colorOf(rev.root)).rgb
-      const uri = ed.document.uri.toString()
+      const label = this.store.labelOf(root)
+      const rgb = paletteEntry(this.store.colorOf(root)).rgb
+      // Commands act on the real file, also when this editor shows a deleted file's old text
+      const uri = del ? vscode.Uri.file(del.fsPath).toString() : ed.document.uri.toString()
       for (const [index, h] of hunks.entries()) {
         // The block sits right above the change (the API counts lines from 0 and puts the block below that line;
         // -1 is above the first line of the file)
@@ -108,10 +115,10 @@ export class Insets implements vscode.Disposable {
           rgb,
           mac: process.platform === 'darwin',
           cspSource: inset.webview.cspSource,
-          risk: riskFor(rev.rel, h.newLines.length, h.oldLines.length, flags),
+          risk: riskFor(rel, h.newLines.length, h.oldLines.length, flags),
           flags: [...new Set(flags.map((f) => FLAG_LABEL[f.kind]))],
           tabSize: typeof ed.options.tabSize === 'number' ? ed.options.tabSize : 4,
-          ...(whole ? { note: WHOLE_FILE[rev.status], wholeFile: true } : {}),
+          ...(whole ? { note, wholeFile: true } : {}),
           nav: { change: [index + 1, hunks.length], file: fileAt[0] ? fileAt : [1, Math.max(1, fileAt[1])] },
         })
         inset.webview.onDidReceiveMessage((m: { cmd?: string; dy?: number }) => {
@@ -175,6 +182,15 @@ export const WHOLE_FILE: Record<string, string> = {
   binary: 'Binary file',
   tooLarge: 'File too large to show',
 }
+/** The pending deleted file an editor shows the old text of (opened by Diff / the Review panel), if any. */
+export function deletedFile(store: ReviewStore, uri: vscode.Uri) {
+  if (uri.scheme !== 'redline-index') return undefined
+  return store.model.pendingFiles().find((f) => f.status === 'deleted' && f.fsPath === uri.fsPath)
+}
+const DELETED_LINES = vscode.window.createTextEditorDecorationType({
+  isWholeLine: true,
+  backgroundColor: new vscode.ThemeColor('diffEditor.removedLineBackground'),
+})
 const fileHunk = (): Hunk => ({ id: '__file', kind: 'add', oldStart: 0, oldLines: [], newStart: 0, newLines: [] })
 
 /**
