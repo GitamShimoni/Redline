@@ -202,7 +202,7 @@ export class GitRaw {
     return b && b !== 'HEAD' ? b : null
   }
 
-  /** This worktree's own Inline Review folder (inside its git dir), for why/inbox/outbox/threads/stats. */
+  /** This worktree's own Redline folder (inside its git dir), for why/inbox/outbox/threads/stats. */
   async irDir(): Promise<string> {
     return path.dirname(await this.markerPath())
   }

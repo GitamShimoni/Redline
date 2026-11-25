@@ -28,7 +28,7 @@ export class PreviewGuard implements vscode.Disposable {
       vscode.window.tabGroups.onDidChangeTabs(() => this.update()),
       vscode.window.tabGroups.onDidChangeTabGroups(() => this.update()),
       store.onDidChange(() => this.update()),
-      vscode.commands.registerCommand('inlineReview.reviewSource', () => this.openSource()),
+      vscode.commands.registerCommand('redline.reviewSource', () => this.openSource()),
     )
     this.update()
   }
@@ -37,11 +37,11 @@ export class PreviewGuard implements vscode.Disposable {
     const file = previewedFile(this.store, vscode.window.tabGroups.activeTabGroup.activeTab)
     const f = file ? this.store.model.pendingFiles().find((p) => p.fsPath === file) : undefined
     this.file = f?.fsPath
-    void vscode.commands.executeCommand('setContext', 'inlineReview.previewHasChanges', !!f)
+    void vscode.commands.executeCommand('setContext', 'redline.previewHasChanges', !!f)
     if (!f) return this.item.hide()
     this.item.text = `$(diff) Review changes in ${path.basename(f.fsPath)}`
     this.item.tooltip = `This is a rendered view, so it can't show Accept / Reject (+${f.added} −${f.removed}). Click to open the source and review.`
-    this.item.command = 'inlineReview.reviewSource'
+    this.item.command = 'redline.reviewSource'
     this.item.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground')
     this.item.show()
   }
@@ -49,7 +49,7 @@ export class PreviewGuard implements vscode.Disposable {
   private async openSource(): Promise<void> {
     if (!this.file) return
     // Same column as the preview, as a normal text editor, at the first change
-    await vscode.commands.executeCommand('inlineReview.openPending', this.file)
+    await vscode.commands.executeCommand('redline.openPending', this.file)
   }
 
   dispose(): void {

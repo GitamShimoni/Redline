@@ -1,8 +1,8 @@
 {
-  "name": "inline-review",
-  "displayName": "Inline Review",
-  "description": "Review Claude's changes inline, per worktree and in color: accept, reject, ask, fix, open PRs, clean up worktrees, and watch usage.",
-  "version": "0.10.2",
+  "name": "redline",
+  "displayName": "Redline",
+  "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
+  "version": "1.0.0",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -16,40 +16,40 @@
   "activationEvents": [
     "onStartupFinished",
     "workspaceContains:.git",
-    "onView:inlineReview.sessions"
+    "onView:redline.sessions"
   ],
   "main": "./dist/extension.js",
   "extensionDependencies": [],
   "contributes": {
     "configuration": {
-      "title": "Inline Review",
+      "title": "Redline",
       "properties": {
-        "inlineReview.enabled": {
+        "redline.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Master switch. When off, nothing is drawn and no git commands run."
         },
-        "inlineReview.ghostText": {
+        "redline.ghostText": {
           "type": "boolean",
           "default": true,
           "description": "Show the old version of a one-line edit as faded text after the line."
         },
-        "inlineReview.codeLens": {
+        "redline.codeLens": {
           "type": "boolean",
           "default": true,
           "description": "Show Accept / Reject buttons above each change."
         },
-        "inlineReview.maxFileSizeKB": {
+        "redline.maxFileSizeKB": {
           "type": "number",
           "default": 1024,
           "description": "Larger files get file-level Accept / Reject only."
         },
-        "inlineReview.autoAdvance": {
+        "redline.autoAdvance": {
           "type": "boolean",
           "default": true,
           "description": "After the last change in a file is accepted or rejected, open the next file to review."
         },
-        "inlineReview.style": {
+        "redline.style": {
           "type": "string",
           "enum": [
             "auto",
@@ -62,17 +62,17 @@
           "default": "auto",
           "description": "How changes are shown."
         },
-        "inlineReview.stageOnAccept": {
+        "redline.stageOnAccept": {
           "type": "boolean",
           "default": true,
           "description": "When you accept a change, also stage it in git (only if git's staged version is still the one before Claude's edit)."
         },
-        "inlineReview.sourceFolder": {
+        "redline.sourceFolder": {
           "type": "string",
-          "default": "~/Documents/inline-review",
-          "description": "Folder with the Inline Review source: the Claude plugin and the newest .vsix are installed from here (Controls panel)."
+          "default": "~/Documents/redline",
+          "description": "Folder with the Redline source: the Claude plugin and the newest .vsix are installed from here (Controls panel)."
         },
-        "inlineReview.accountUsage": {
+        "redline.accountUsage": {
           "type": "boolean",
           "default": false,
           "description": "Show your Claude plan usage (5-hour and weekly limits), read from your Claude account with Claude Code's sign-in on this computer."
@@ -81,546 +81,551 @@
     },
     "commands": [
       {
-        "command": "inlineReview.start",
+        "command": "redline.start",
         "title": "Start review here",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.stop",
+        "command": "redline.stop",
         "title": "Stop review here",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.acceptBaseline",
+        "command": "redline.acceptBaseline",
         "title": "Accept current state as baseline",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.acceptHunk",
+        "command": "redline.acceptHunk",
         "title": "Accept change",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(check)"
       },
       {
-        "command": "inlineReview.rejectHunk",
+        "command": "redline.rejectHunk",
         "title": "Reject change",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(close)"
       },
       {
-        "command": "inlineReview.acceptFile",
+        "command": "redline.acceptFile",
         "title": "Accept file",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(check-all)"
       },
       {
-        "command": "inlineReview.rejectFile",
+        "command": "redline.rejectFile",
         "title": "Reject file",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(discard)"
       },
       {
-        "command": "inlineReview.acceptAll",
+        "command": "redline.acceptAll",
         "title": "Accept all changes",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.rejectAll",
+        "command": "redline.rejectAll",
         "title": "Reject all changes",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.next",
+        "command": "redline.next",
         "title": "Next change",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(arrow-down)"
       },
       {
-        "command": "inlineReview.prev",
+        "command": "redline.prev",
         "title": "Previous change",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(arrow-up)"
       },
       {
-        "command": "inlineReview.nextFile",
+        "command": "redline.nextFile",
         "title": "Next file to review",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(chevron-right)"
       },
       {
-        "command": "inlineReview.prevFile",
+        "command": "redline.prevFile",
         "title": "Previous file to review",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(chevron-left)"
       },
       {
-        "command": "inlineReview.list",
+        "command": "redline.list",
         "title": "Show changes to review",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.fullDiff",
+        "command": "redline.fullDiff",
         "title": "Full diff",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(diff)"
       },
       {
-        "command": "inlineReview.showInline",
+        "command": "redline.showInline",
         "title": "Show removed lines inline",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.ask",
+        "command": "redline.ask",
         "title": "Ask about this change",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(comment)"
       },
       {
-        "command": "inlineReview.thread.ask",
+        "command": "redline.thread.ask",
         "title": "Ask",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.thread.fix",
+        "command": "redline.thread.fix",
         "title": "Fix",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.startSession",
+        "command": "redline.startSession",
         "title": "Start a Claude session in this worktree",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(terminal)"
       },
       {
-        "command": "inlineReview.openPr",
+        "command": "redline.openPr",
         "title": "Open PR",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(git-pull-request)"
       },
       {
-        "command": "inlineReview.openReviewWindow",
+        "command": "redline.openReviewWindow",
         "title": "Open review window",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(multiple-windows)"
       },
       {
-        "command": "inlineReview.removeFromReview",
+        "command": "redline.removeFromReview",
         "title": "Remove from review",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(close)"
       },
       {
-        "command": "inlineReview.refreshSidebar",
+        "command": "redline.refreshSidebar",
         "title": "Refresh",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(refresh)"
       },
       {
-        "command": "inlineReview.cleanupWorktrees",
+        "command": "redline.cleanupWorktrees",
         "title": "Clean up merged worktrees",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(trash)"
       },
       {
-        "command": "inlineReview.removeWorktree",
+        "command": "redline.removeWorktree",
         "title": "Remove worktree",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(trash)"
       },
       {
-        "command": "inlineReview.openUrl",
+        "command": "redline.openUrl",
         "title": "Open in browser",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(link-external)"
       },
       {
-        "command": "inlineReview.focusSessions",
+        "command": "redline.focusSessions",
         "title": "Show sessions",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.openPending",
+        "command": "redline.openPending",
         "title": "Open file to review",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.openWorktreeInReview",
+        "command": "redline.openWorktreeInReview",
         "title": "Open in review window",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(multiple-windows)"
       },
       {
-        "command": "inlineReview.setupUsage",
+        "command": "redline.setupUsage",
         "title": "Set up usage tracking",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.why",
+        "command": "redline.why",
         "title": "Why was this changed?",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.turnOff",
+        "command": "redline.turnOff",
         "title": "Turn off everywhere (editor and Claude)",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(debug-disconnect)"
       },
       {
-        "command": "inlineReview.turnOn",
+        "command": "redline.turnOn",
         "title": "Turn on again",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(plug)"
       },
       {
-        "command": "inlineReview.toggle",
+        "command": "redline.toggle",
         "title": "Turn on / off",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.enableRichMode",
+        "command": "redline.enableRichMode",
         "title": "Turn on rich mode (real inline buttons)",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.openBlock",
+        "command": "redline.openBlock",
         "title": "Go to change",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.acceptNode",
+        "command": "redline.acceptNode",
         "title": "Accept",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(check)"
       },
       {
-        "command": "inlineReview.rejectNode",
+        "command": "redline.rejectNode",
         "title": "Reject",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(close)"
       },
       {
-        "command": "inlineReview.undoHistory",
+        "command": "redline.undoHistory",
         "title": "Undo",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(discard)"
       },
       {
-        "command": "inlineReview.refreshHistory",
+        "command": "redline.refreshHistory",
         "title": "Refresh history",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(refresh)"
       },
       {
-        "command": "inlineReview.newTask",
+        "command": "redline.newTask",
         "title": "New task (Claude in a new worktree)",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(add)"
       },
       {
-        "command": "inlineReview.addClaudeNotes",
+        "command": "redline.addClaudeNotes",
         "title": "Add review notes to this repo's CLAUDE.md",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.reviewSource",
+        "command": "redline.reviewSource",
         "title": "Review changes (open source)",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(diff)"
       },
       {
-        "command": "inlineReview.installPlugin",
+        "command": "redline.installPlugin",
         "title": "Install or update the Claude plugin",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.copyReloadPlugins",
+        "command": "redline.copyReloadPlugins",
         "title": "Copy /reload-plugins",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.updateExtension",
+        "command": "redline.updateExtension",
         "title": "Update the editor extension",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.chooseSourceFolder",
+        "command": "redline.chooseSourceFolder",
         "title": "Choose the updates folder",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.showLogs",
+        "command": "redline.showLogs",
         "title": "Show logs",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.refreshControls",
+        "command": "redline.refreshControls",
         "title": "Refresh",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(refresh)"
       },
       {
-        "command": "inlineReview.focusControls",
+        "command": "redline.focusControls",
         "title": "Controls",
-        "category": "Inline Review",
+        "category": "Redline",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "inlineReview.enableAccountUsage",
+        "command": "redline.enableAccountUsage",
         "title": "Show Claude usage",
-        "category": "Inline Review"
+        "category": "Redline"
       },
       {
-        "command": "inlineReview.refreshUsage",
+        "command": "redline.refreshUsage",
         "title": "Refresh Claude usage",
-        "category": "Inline Review"
+        "category": "Redline"
+      },
+      {
+        "command": "redline.chooseAvatar",
+        "title": "Choose the band picture",
+        "category": "Redline"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "inlineReview.acceptFile",
-          "when": "inlineReview.fileHasPending",
+          "command": "redline.acceptFile",
+          "when": "redline.fileHasPending",
           "group": "navigation@1"
         },
         {
-          "command": "inlineReview.rejectFile",
-          "when": "inlineReview.fileHasPending",
+          "command": "redline.rejectFile",
+          "when": "redline.fileHasPending",
           "group": "navigation@2"
         },
         {
-          "command": "inlineReview.fullDiff",
-          "when": "inlineReview.fileHasPending",
+          "command": "redline.fullDiff",
+          "when": "redline.fileHasPending",
           "group": "navigation@3"
         },
         {
-          "command": "inlineReview.next",
-          "when": "inlineReview.hasPending",
+          "command": "redline.next",
+          "when": "redline.hasPending",
           "group": "navigation@4"
         },
         {
-          "command": "inlineReview.reviewSource",
-          "when": "inlineReview.previewHasChanges",
+          "command": "redline.reviewSource",
+          "when": "redline.previewHasChanges",
           "group": "navigation@-10"
         }
       ],
       "commandPalette": [
         {
-          "command": "inlineReview.showInline",
+          "command": "redline.showInline",
           "when": "false"
         },
         {
-          "command": "inlineReview.thread.ask",
+          "command": "redline.thread.ask",
           "when": "false"
         },
         {
-          "command": "inlineReview.thread.fix",
+          "command": "redline.thread.fix",
           "when": "false"
         },
         {
-          "command": "inlineReview.openUrl",
+          "command": "redline.openUrl",
           "when": "false"
         },
         {
-          "command": "inlineReview.openPending",
+          "command": "redline.openPending",
           "when": "false"
         },
         {
-          "command": "inlineReview.focusSessions",
+          "command": "redline.focusSessions",
           "when": "false"
         },
         {
-          "command": "inlineReview.removeWorktree",
+          "command": "redline.removeWorktree",
           "when": "false"
         },
         {
-          "command": "inlineReview.openWorktreeInReview",
+          "command": "redline.openWorktreeInReview",
           "when": "false"
         },
         {
-          "command": "inlineReview.why",
+          "command": "redline.why",
           "when": "false"
         },
         {
-          "command": "inlineReview.openBlock",
+          "command": "redline.openBlock",
           "when": "false"
         },
         {
-          "command": "inlineReview.acceptNode",
+          "command": "redline.acceptNode",
           "when": "false"
         },
         {
-          "command": "inlineReview.rejectNode",
+          "command": "redline.rejectNode",
           "when": "false"
         },
         {
-          "command": "inlineReview.undoHistory",
+          "command": "redline.undoHistory",
           "when": "false"
         },
         {
-          "command": "inlineReview.refreshHistory",
+          "command": "redline.refreshHistory",
           "when": "false"
         },
         {
-          "command": "inlineReview.reviewSource",
-          "when": "inlineReview.previewHasChanges"
+          "command": "redline.reviewSource",
+          "when": "redline.previewHasChanges"
         },
         {
-          "command": "inlineReview.refreshControls",
+          "command": "redline.refreshControls",
           "when": "false"
         }
       ],
       "view/title": [
         {
-          "command": "inlineReview.turnOff",
-          "when": "view == inlineReview.sessions",
+          "command": "redline.turnOff",
+          "when": "view == redline.sessions",
           "group": "navigation@0"
         },
         {
-          "command": "inlineReview.openReviewWindow",
-          "when": "view == inlineReview.sessions",
+          "command": "redline.openReviewWindow",
+          "when": "view == redline.sessions",
           "group": "navigation@1"
         },
         {
-          "command": "inlineReview.refreshSidebar",
-          "when": "view =~ /^inlineReview\\./",
+          "command": "redline.refreshSidebar",
+          "when": "view =~ /^redline\\./",
           "group": "navigation@9"
         },
         {
-          "command": "inlineReview.cleanupWorktrees",
-          "when": "view == inlineReview.worktrees",
+          "command": "redline.cleanupWorktrees",
+          "when": "view == redline.worktrees",
           "group": "navigation@2"
         },
         {
-          "command": "inlineReview.newTask",
-          "when": "view == inlineReview.sessions",
+          "command": "redline.newTask",
+          "when": "view == redline.sessions",
           "group": "navigation@0"
         },
         {
-          "command": "inlineReview.refreshHistory",
-          "when": "view == inlineReview.history",
+          "command": "redline.refreshHistory",
+          "when": "view == redline.history",
           "group": "navigation@9"
         },
         {
-          "command": "inlineReview.focusControls",
-          "when": "view == inlineReview.sessions",
+          "command": "redline.focusControls",
+          "when": "view == redline.sessions",
           "group": "navigation@8"
         },
         {
-          "command": "inlineReview.refreshControls",
-          "when": "view == inlineReview.controls",
+          "command": "redline.refreshControls",
+          "when": "view == redline.controls",
           "group": "navigation@9"
         }
       ],
       "view/item/context": [
         {
-          "command": "inlineReview.cleanupWorktrees",
-          "when": "view == inlineReview.worktrees && viewItem == repo-cleanable",
+          "command": "redline.cleanupWorktrees",
+          "when": "view == redline.worktrees && viewItem == repo-cleanable",
           "group": "inline@1"
         },
         {
-          "command": "inlineReview.removeWorktree",
-          "when": "view == inlineReview.worktrees && viewItem =~ /^wt/",
+          "command": "redline.removeWorktree",
+          "when": "view == redline.worktrees && viewItem =~ /^wt/",
           "group": "inline@2"
         },
         {
-          "command": "inlineReview.openWorktreeInReview",
-          "when": "view == inlineReview.worktrees && viewItem == wt",
+          "command": "redline.openWorktreeInReview",
+          "when": "view == redline.worktrees && viewItem == wt",
           "group": "inline@1"
         },
         {
-          "command": "inlineReview.acceptNode",
-          "when": "view == inlineReview.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
+          "command": "redline.acceptNode",
+          "when": "view == redline.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
           "group": "inline@1"
         },
         {
-          "command": "inlineReview.rejectNode",
-          "when": "view == inlineReview.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
+          "command": "redline.rejectNode",
+          "when": "view == redline.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
           "group": "inline@2"
         },
         {
-          "command": "inlineReview.startSession",
-          "when": "view == inlineReview.sessions && viewItem == session",
+          "command": "redline.startSession",
+          "when": "view == redline.sessions && viewItem == session",
           "group": "inline@3"
         },
         {
-          "command": "inlineReview.openPr",
-          "when": "view == inlineReview.sessions && viewItem == worktree",
+          "command": "redline.openPr",
+          "when": "view == redline.sessions && viewItem == worktree",
           "group": "inline@4"
         },
         {
-          "command": "inlineReview.undoHistory",
-          "when": "view == inlineReview.history && viewItem == history",
+          "command": "redline.undoHistory",
+          "when": "view == redline.history && viewItem == history",
           "group": "inline@1"
         }
       ],
       "comments/commentThread/context": [
         {
-          "command": "inlineReview.thread.ask",
+          "command": "redline.thread.ask",
           "group": "inline@1",
-          "when": "commentController == inline-review"
+          "when": "commentController == redline"
         },
         {
-          "command": "inlineReview.thread.fix",
+          "command": "redline.thread.fix",
           "group": "inline@2",
-          "when": "commentController == inline-review"
+          "when": "commentController == redline"
         }
       ],
       "editor/context": [
         {
-          "command": "inlineReview.ask",
-          "when": "inlineReview.fileHasPending",
-          "group": "inlineReview@1"
+          "command": "redline.ask",
+          "when": "redline.fileHasPending",
+          "group": "redline@1"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "inlineReview.acceptHunk",
+        "command": "redline.acceptHunk",
         "key": "ctrl+alt+y",
         "mac": "alt+cmd+y",
-        "when": "editorTextFocus && inlineReview.hasPending"
+        "when": "editorTextFocus && redline.hasPending"
       },
       {
-        "command": "inlineReview.rejectHunk",
+        "command": "redline.rejectHunk",
         "key": "ctrl+alt+n",
         "mac": "alt+cmd+n",
-        "when": "editorTextFocus && inlineReview.hasPending"
+        "when": "editorTextFocus && redline.hasPending"
       },
       {
-        "command": "inlineReview.next",
+        "command": "redline.next",
         "key": "alt+]",
-        "when": "inlineReview.hasPending"
+        "when": "redline.hasPending"
       },
       {
-        "command": "inlineReview.prev",
+        "command": "redline.prev",
         "key": "alt+[",
-        "when": "inlineReview.hasPending"
+        "when": "redline.hasPending"
       },
       {
-        "command": "inlineReview.nextFile",
+        "command": "redline.nextFile",
         "key": "alt+shift+]",
-        "when": "inlineReview.hasPending"
+        "when": "redline.hasPending"
       },
       {
-        "command": "inlineReview.prevFile",
+        "command": "redline.prevFile",
         "key": "alt+shift+[",
-        "when": "inlineReview.hasPending"
+        "when": "redline.hasPending"
       },
       {
-        "command": "inlineReview.list",
+        "command": "redline.list",
         "key": "ctrl+alt+r",
         "mac": "alt+cmd+r",
-        "when": "inlineReview.hasPending"
+        "when": "redline.hasPending"
       },
       {
-        "command": "inlineReview.toggle",
+        "command": "redline.toggle",
         "key": "ctrl+alt+shift+o",
         "mac": "alt+cmd+shift+o"
       }
     ],
     "colors": [
       {
-        "id": "inlineReview.addedLineBackground",
+        "id": "redline.addedLineBackground",
         "description": "Background of lines added by a pending change.",
         "defaults": {
           "dark": "diffEditor.insertedLineBackground",
@@ -629,7 +634,7 @@
         }
       },
       {
-        "id": "inlineReview.addedWordBackground",
+        "id": "redline.addedWordBackground",
         "description": "Background of the changed words in a one-line edit.",
         "defaults": {
           "dark": "diffEditor.insertedTextBackground",
@@ -638,7 +643,7 @@
         }
       },
       {
-        "id": "inlineReview.removedSeam",
+        "id": "redline.removedSeam",
         "description": "The dashed line marking where code was removed.",
         "defaults": {
           "dark": "editorGutter.deletedBackground",
@@ -647,7 +652,7 @@
         }
       },
       {
-        "id": "inlineReview.ghostText",
+        "id": "redline.ghostText",
         "description": "The old version shown after a one-line edit, in red as removed text.",
         "defaults": {
           "dark": "#f07070",
@@ -659,33 +664,33 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "inlineReview",
-          "title": "Inline Review",
-          "icon": "media/review.svg"
+          "id": "redline",
+          "title": "Redline",
+          "icon": "media/redline.svg"
         }
       ]
     },
     "views": {
-      "inlineReview": [
+      "redline": [
         {
-          "id": "inlineReview.sessions",
+          "id": "redline.sessions",
           "name": "Review"
         },
         {
-          "id": "inlineReview.history",
+          "id": "redline.history",
           "name": "History",
           "visibility": "collapsed"
         },
         {
-          "id": "inlineReview.pullRequests",
+          "id": "redline.pullRequests",
           "name": "Pull requests"
         },
         {
-          "id": "inlineReview.worktrees",
+          "id": "redline.worktrees",
           "name": "Worktrees"
         },
         {
-          "id": "inlineReview.controls",
+          "id": "redline.controls",
           "name": "Controls"
         }
       ]
@@ -720,5 +725,6 @@
   },
   "enabledApiProposals": [
     "editorInsets"
-  ]
+  ],
+  "icon": "media/icon.png"
 }

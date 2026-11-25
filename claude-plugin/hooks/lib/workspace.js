@@ -8,6 +8,6 @@ export function workspaceJson(entries) {
       name:
         paletteEntry(e.color).emoji + ' ' + (e.repoName ? e.repoName + '/' : '') + (e.name || e.path.split('/').pop()),
     })),
-    settings: { 'inlineReview.reviewWindow': true },
+    settings: { 'redline.reviewWindow': true },
   }
 }

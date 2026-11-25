@@ -43,7 +43,7 @@ describe('hoverMarkdown', () => {
     expect(md.split('\n')[0]).toBe('**🟦 be-x** · _2 lines removed, 1 line added_')
     expect(md).toContain('```diff\n- b\n- c\n+ B\n```')
     for (const id of ['acceptHunk', 'rejectHunk', 'ask', 'showInline', 'fullDiff'])
-      expect(md).toContain('command:inlineReview.' + id + '?')
+      expect(md).toContain('command:redline.' + id + '?')
     expect(md).toContain(encodeURIComponent(JSON.stringify(['file:///x.ts', h.id])))
   })
   it("shows the request and Claude's reasoning, escaped", () => {

@@ -52,7 +52,7 @@ export class AccountUsage implements vscode.Disposable {
   ) {
     this.subs.push(
       vscode.window.onDidChangeWindowState((w) => w.focused && void this.read()),
-      vscode.commands.registerCommand('inlineReview.refreshUsage', () => this.read(true)),
+      vscode.commands.registerCommand('redline.refreshUsage', () => this.read(true)),
     )
     this.timer = setInterval(() => void this.read(), EVERY_MS)
     void this.read()
@@ -61,12 +61,10 @@ export class AccountUsage implements vscode.Disposable {
   /** The switch lives in globalState: a setting can fail to register when an editor (Cursor) keeps an old manifest */
   static memento: vscode.Memento | undefined
   static isOn(): boolean {
-    return (
-      !!AccountUsage.memento?.get<boolean>('inlineReview.accountUsage') || config().get<boolean>('accountUsage', false)
-    )
+    return !!AccountUsage.memento?.get<boolean>('redline.accountUsage') || config().get<boolean>('accountUsage', false)
   }
   static async setOn(on: boolean): Promise<void> {
-    await AccountUsage.memento?.update('inlineReview.accountUsage', on)
+    await AccountUsage.memento?.update('redline.accountUsage', on)
   }
   private on(): boolean {
     return AccountUsage.isOn()

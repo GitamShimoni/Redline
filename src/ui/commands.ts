@@ -39,8 +39,8 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (out.reason === 'moved') vscode.window.setStatusBarMessage('$(info) ' + out.message, 3000)
     else if (out.reason === 'error') {
       log.appendLine(out.message)
-      void vscode.window.showErrorMessage('Inline Review: ' + out.message)
-    } else void vscode.window.showInformationMessage('Inline Review: ' + out.message)
+      void vscode.window.showErrorMessage('Redline: ' + out.message)
+    } else void vscode.window.showInformationMessage('Redline: ' + out.message)
   }
 
   const refreshAfter = async (root: string) => {
@@ -263,7 +263,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
 
   const start = async (rootArg?: string) => {
     const root = rootArg ?? (await pickRoot(false))
-    if (!root) return void vscode.window.showInformationMessage('Inline Review: no git repository in this workspace.')
+    if (!root) return void vscode.window.showInformationMessage('Redline: no git repository in this workspace.')
     const pending = await model.uncommitted(root)
     const name = vscode.workspace.asRelativePath(root, false) || root
     let reviewUncommitted = false
@@ -290,7 +290,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     await updateRegistry((r) => upsertWorktree(r, { path: root, name: root.split(/[\\/]/).pop() }))
     await store.refreshShared()
     await store.refreshRepo(root)
-    vscode.window.setStatusBarMessage('$(check) Inline Review is on in ' + name, 3000)
+    vscode.window.setStatusBarMessage('$(check) Redline is on in ' + name, 3000)
   }
 
   const navFiles = async (): Promise<Array<NavFile & { uri: vscode.Uri }>> => {
@@ -340,7 +340,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const reject = btn('close', 'Reject file')
     const diff = btn('diff', 'Full diff')
     const files = model.pendingFiles()
-    if (!files.length) return void vscode.window.showInformationMessage('Inline Review: nothing to review.')
+    if (!files.length) return void vscode.window.showInformationMessage('Redline: nothing to review.')
     const qp = vscode.window.createQuickPick<Item>()
     qp.placeholder = 'Changes to review'
     qp.items = [
@@ -457,23 +457,23 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
           await fn(...args)
         } catch (err) {
           log.appendLine(id + ': ' + String(err))
-          void vscode.window.showErrorMessage('Inline Review: ' + (err instanceof Error ? err.message : String(err)))
+          void vscode.window.showErrorMessage('Redline: ' + (err instanceof Error ? err.message : String(err)))
         }
       }),
     )
 
-  reg('inlineReview.start', (root) => start(typeof root === 'string' ? root : undefined))
-  reg('inlineReview.stop', async () => {
+  reg('redline.start', (root) => start(typeof root === 'string' ? root : undefined))
+  reg('redline.stop', async () => {
     const root = await pickRoot(true)
     if (!root) return
     await model.stop(root)
     await store.refreshRepo(root)
   })
-  reg('inlineReview.acceptBaseline', async () => {
+  reg('redline.acceptBaseline', async () => {
     const root = await pickRoot(true)
     if (root) await start(root)
   })
-  reg('inlineReview.acceptHunk', async (u, id, opts) => {
+  reg('redline.acceptHunk', async (u, id, opts) => {
     const t = await target(u, id)
     if (!t) return
     const before = pendingKeys()
@@ -485,7 +485,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     await refreshAfter(t.rev.root)
     if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
   })
-  reg('inlineReview.rejectHunk', async (u, id, opts) => {
+  reg('redline.rejectHunk', async (u, id, opts) => {
     const t = await target(u, id)
     if (!t) return
     // Rejecting the only change of a new file is rejecting the file: it's deleted (after a confirm)
@@ -512,15 +512,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     await refreshAfter(t.rev.root)
     if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
   })
-  reg('inlineReview.acceptFile', (u) => withAdvance(toUri(u), () => doAcceptFile(u)))
-  reg('inlineReview.rejectFile', (u) => withAdvance(toUri(u), () => doRejectFile(u)))
-  reg('inlineReview.nextFile', () => goFile(1))
-  reg('inlineReview.prevFile', () => goFile(-1))
-  reg('inlineReview.acceptAll', acceptAll)
-  reg('inlineReview.rejectAll', rejectAll)
-  reg('inlineReview.next', () => go(1))
-  reg('inlineReview.prev', () => go(-1))
-  reg('inlineReview.list', showList)
-  reg('inlineReview.fullDiff', (u) => fullDiff(u))
-  reg('inlineReview.showInline', (u, id) => showInline(u, id))
+  reg('redline.acceptFile', (u) => withAdvance(toUri(u), () => doAcceptFile(u)))
+  reg('redline.rejectFile', (u) => withAdvance(toUri(u), () => doRejectFile(u)))
+  reg('redline.nextFile', () => goFile(1))
+  reg('redline.prevFile', () => goFile(-1))
+  reg('redline.acceptAll', acceptAll)
+  reg('redline.rejectAll', rejectAll)
+  reg('redline.next', () => go(1))
+  reg('redline.prev', () => go(-1))
+  reg('redline.list', showList)
+  reg('redline.fullDiff', (u) => fullDiff(u))
+  reg('redline.showInline', (u, id) => showInline(u, id))
 }

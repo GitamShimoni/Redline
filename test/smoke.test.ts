@@ -16,9 +16,7 @@ const source = [
 ]
   .map((f) => readFileSync(path.join(ui, f), 'utf8'))
   .join('\n')
-const ids = [
-  ...new Set([...source.matchAll(/(?:reg|registerCommand)\('(inlineReview\.[A-Za-z.]+)'/g)].map((m) => m[1]!)),
-]
+const ids = [...new Set([...source.matchAll(/(?:reg|registerCommand)\('(redline\.[A-Za-z.]+)'/g)].map((m) => m[1]!))]
 
 describe('manifest', () => {
   it('declares every command the extension registers', () => {

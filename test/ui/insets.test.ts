@@ -22,14 +22,14 @@ describe('rich mode', () => {
   it('adds the extension to argv.json, keeping comments and other keys', () => {
     const vs =
       '// This configuration file allows you to pass permanent command line arguments\n{\n\t// comment\n\t"enable-crash-reporter": true,\n\t"crash-reporter-id": "abc"\n}\n'
-    const out = withProposedApi(vs, 'gitam.inline-review')
-    expect(out).toContain('"crash-reporter-id": "abc",\n\t"enable-proposed-api": ["gitam.inline-review"]\n}')
+    const out = withProposedApi(vs, 'gitam.redline')
+    expect(out).toContain('"crash-reporter-id": "abc",\n\t"enable-proposed-api": ["gitam.redline"]\n}')
     expect(out).toContain('// comment')
-    expect(withProposedApi(out, 'gitam.inline-review')).toBe(out)
-    expect(withProposedApi('{ "enable-proposed-api": ["x.y"] }', 'gitam.inline-review')).toBe(
-      '{ "enable-proposed-api": ["x.y", "gitam.inline-review"] }',
+    expect(withProposedApi(out, 'gitam.redline')).toBe(out)
+    expect(withProposedApi('{ "enable-proposed-api": ["x.y"] }', 'gitam.redline')).toBe(
+      '{ "enable-proposed-api": ["x.y", "gitam.redline"] }',
     )
-    expect(withProposedApi('', 'gitam.inline-review')).toBe('{\n\t"enable-proposed-api": ["gitam.inline-review"]\n}\n')
+    expect(withProposedApi('', 'gitam.redline')).toBe('{\n\t"enable-proposed-api": ["gitam.redline"]\n}\n')
     expect(withProposedApi('{\n}\n', 'a.b')).toBe('{\n\t"enable-proposed-api": ["a.b"]\n}\n')
   })
 })
@@ -39,11 +39,9 @@ describe('controls', () => {
     const { installedPluginVersion, newestVsix, newerVersion } = await import('../../src/ui/controlsModel')
     expect(newerVersion('0.10.0', '0.9.1')).toBe(true)
     expect(newerVersion('0.9.1', '0.9.1')).toBe(false)
-    expect(newestVsix(['inline-review-0.9.0.vsix', 'inline-review-0.10.0.vsix', 'x.vsix'])?.version).toBe('0.10.0')
+    expect(newestVsix(['redline-0.9.0.vsix', 'redline-0.10.0.vsix', 'x.vsix'])?.version).toBe('0.10.0')
     expect(
-      installedPluginVersion(
-        JSON.stringify({ version: 2, plugins: { 'inline-review@inline-review': [{ version: '0.5.0' }] } }),
-      ),
+      installedPluginVersion(JSON.stringify({ version: 2, plugins: { 'redline@redline': [{ version: '0.5.0' }] } })),
     ).toBe('0.5.0')
     expect(installedPluginVersion('{"plugins":{}}')).toBeUndefined()
     const { snapshotFromApi } = await import('../../src/ui/controlsModel')

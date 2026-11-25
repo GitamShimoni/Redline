@@ -1,4 +1,4 @@
-// Where Inline Review keeps its shared files. Shared by the Claude Code mod and the editor extension.
+// Where Redline keeps its shared files. Shared by the Claude Code mod and the editor extension.
 
 /** The user-level folder: one for all repositories. */
 export function userDir(home) {
@@ -12,7 +12,7 @@ export const FILES = Object.freeze({
   workspace: 'Review.code-workspace',
   snapshot: 'snapshot.mjs',
   previousStatusLine: 'statusline-previous.json',
-  /** The kill switch: while this file exists, Inline Review is off everywhere (editor and Claude). */
+  /** The kill switch: while this file exists, Redline is off everywhere (editor and Claude). */
   off: 'off',
 })
 

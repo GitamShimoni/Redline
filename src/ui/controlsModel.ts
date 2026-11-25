@@ -1,6 +1,8 @@
 // Pure parts of the Controls panel (no `vscode`), unit-tested.
 
-export const PLUGIN = 'inline-review@inline-review'
+export const PLUGIN = 'redline@redline'
+/** The plugin's name before it was Redline: removed when Redline is installed */
+export const OLD_PLUGIN = 'inline-review@inline-review'
 
 /** "1.10.0" > "1.9.3" */
 export function newerVersion(a: string, b: string): boolean {
@@ -11,11 +13,11 @@ export function newerVersion(a: string, b: string): boolean {
 }
 
 /** The installed version of the Claude plugin, from Claude Code's installed_plugins.json (any of its formats). */
-export function installedPluginVersion(json: string | null): string | null | undefined {
+export function installedPluginVersion(json: string | null, id = PLUGIN): string | null | undefined {
   if (!json) return undefined
   try {
     const all = JSON.parse(json) as { plugins?: Record<string, unknown> }
-    const entry = (all.plugins ?? (all as Record<string, unknown>))[PLUGIN]
+    const entry = (all.plugins ?? (all as Record<string, unknown>))[id]
     if (!entry) return undefined
     const one = (Array.isArray(entry) ? entry[0] : entry) as { version?: string } | undefined
     return one?.version ?? null
@@ -24,11 +26,11 @@ export function installedPluginVersion(json: string | null): string | null | und
   }
 }
 
-/** The newest inline-review-<version>.vsix in a folder. */
+/** The newest redline-<version>.vsix in a folder. */
 export function newestVsix(names: string[]): { name: string; version: string } | undefined {
   let best: { name: string; version: string } | undefined
   for (const name of names) {
-    const m = /^inline-review-(\d+\.\d+\.\d+)\.vsix$/.exec(name)
+    const m = /^redline-(\d+\.\d+\.\d+)\.vsix$/.exec(name)
     if (m && (!best || newerVersion(m[1]!, best.version))) best = { name, version: m[1]! }
   }
   return best

@@ -17,6 +17,9 @@ async function host(home: string, cwd: string, sessionId = 'sess-1') {
   const submitted: string[] = []
   const toasts: string[] = []
   const timers: Array<() => Promise<void>> = []
+  type El = { type: string; props: Record<string, unknown> }
+  const el = (type: string) => (props: Record<string, unknown>) => ({ type, props })
+  const elements = { Box: el('Box'), Text: el('Text'), Button: el('Button'), Svg: el('Svg') }
   const $ = {
     process: {
       run: async (argv: string[], init?: { stdin?: string }) => {
@@ -41,7 +44,12 @@ async function host(home: string, cwd: string, sessionId = 'sess-1') {
     store: { get: async () => null, set: async () => undefined },
     command: { register: async () => undefined },
     prompt: { submit: (p: { text: string }) => submitted.push(p.text) },
-    ui: { toast: (t: string) => toasts.push(t), invalidate: () => undefined, log: () => undefined },
+    ui: {
+      toast: (t: string) => toasts.push(t),
+      invalidate: () => undefined,
+      log: () => undefined,
+      resolve: () => elements,
+    },
   }
   const fire = async (name: string, e: Record<string, unknown>, next: (e: unknown) => unknown = (x) => x ?? {}) => {
     let out: unknown = undefined
@@ -56,7 +64,16 @@ async function host(home: string, cwd: string, sessionId = 'sess-1') {
     const fns = timers.splice(0)
     for (const f of fns) await f()
   }
-  return { fire, tick, submitted, toasts }
+  /** Every node of a drawing, depth first. */
+  const nodes = (n: unknown): El[] => {
+    if (!n || typeof n !== 'object') return []
+    const e = n as El
+    const kids = (e.props?.children as unknown[]) ?? []
+    return [e, ...kids.flatMap(nodes)]
+  }
+  const render = async (surface = 'desktop') =>
+    nodes(await fire('ui.render', { component: 'AbovePrompt', surface }, () => null))
+  return { fire, tick, submitted, toasts, render }
 }
 
 function setup() {
@@ -170,14 +187,14 @@ describe('changes made by shell commands', () => {
     const h = await host(home, r.root)
     await h.fire('session.start', {})
     const first = (await h.fire('prompt.submit', { text: 'hi' })) as { context?: string[] }
-    expect(first.context?.[0]).toContain('Inline Review is on')
+    expect(first.context?.[0]).toContain('Redline is on')
     const second = (await h.fire('prompt.submit', { text: 'again' })) as { context?: string[] }
     expect(second.context).toBeUndefined()
   })
 })
 
 describe('the kill switch', () => {
-  it('/inline-review off stops everything; on brings it back', async () => {
+  it('/redline off stops everything; on brings it back', async () => {
     const { home, r, wt } = setup()
     const h = await host(home, r.root)
     await h.fire('session.start', {})
@@ -238,5 +255,67 @@ describe('two sessions in one worktree', () => {
     // the registry remembers both sessions
     const reg = JSON.parse(readFileSync(path.join(home, '.claude/inline-review/registry.json'), 'utf8'))
     expect(reg.worktrees[0].sessions.sort()).toEqual(['A', 'B'])
+  })
+})
+
+describe('the band above the prompt', () => {
+  it('shows what waits for review with a summary, and Accept all asks once, then accepts (undoable)', async () => {
+    const { home, r, wt } = setup()
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    await h.fire('turn.start', {})
+    await h.fire(
+      'tool.call',
+      { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'claude' },
+      (x) => (writeFileSync(path.join(wt, 'a.txt'), 'claude\n'), x ?? {}),
+    )
+    let band = await h.render()
+    expect(band.some((n) => n.type === 'Text' && String(n.props.children) === 'Claude is editing')).toBe(true)
+    await h.fire('turn.complete', {})
+    band = await h.render()
+    const texts = band.filter((n) => n.type === 'Text').map((n) => String(n.props.children))
+    expect(texts).toContain('1 file to review')
+    expect(texts.some((t) => t.includes('Adding the helper.'))).toBe(true)
+    expect(band.some((n) => n.type === 'Svg' && n.props.alt === 'Redline')).toBe(true)
+    const press = async (label: string) => {
+      const b = (await h.render()).find((n) => n.type === 'Button' && String(n.props.label).startsWith(label))!
+      expect(b).toBeDefined()
+      ;(b.props.onPress as () => void)()
+      await new Promise((res) => setTimeout(res, 300))
+    }
+    await press('Accept all')
+    const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
+    expect(Object.keys(JSON.parse(readFileSync(path.join(ir, 'baselines.json'), 'utf8')).files)).toHaveLength(1)
+    await press('Accept 1 file?')
+    expect(Object.keys(JSON.parse(readFileSync(path.join(ir, 'baselines.json'), 'utf8')).files)).toHaveLength(0)
+    const hist = readFileSync(path.join(ir, 'history.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    expect(hist[0]).toMatchObject({ action: 'accept', scope: 'file', rel: 'a.txt', hadText: true, sessionId: 'sess-1' })
+    expect(readFileSync(path.join(ir, 'history', hist[0].id), 'utf8')).toBe('a\n')
+    expect(h.toasts.some((t) => t.startsWith('Accepted 1 file'))).toBe(true)
+    const done = (await h.render()).filter((n) => n.type === 'Text').map((n) => String(n.props.children))
+    expect(done).toContain('✓ All reviewed')
+  })
+  it('the terminal gets text, not pictures; a custom avatar.svg replaces the mark', async () => {
+    const { home, r, wt } = setup()
+    mkdirSync(path.join(home, '.claude/inline-review'), { recursive: true })
+    writeFileSync(
+      path.join(home, '.claude/inline-review/avatar.svg'),
+      '<svg width="64" height="64"><circle r="30" cx="32" cy="32"/></svg>',
+    )
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    await h.fire(
+      'tool.call',
+      { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'claude' },
+      (x) => (writeFileSync(path.join(wt, 'a.txt'), 'claude\n'), x ?? {}),
+    )
+    await h.fire('turn.complete', {})
+    expect((await h.render('terminal')).some((n) => n.type === 'Svg')).toBe(false)
+    const mark = (await h.render()).find((n) => n.type === 'Svg' && n.props.alt === 'Redline')!
+    expect(String(mark.props.source)).toContain('viewBox="0 0 64 64"')
+    expect(String(mark.props.source)).toContain('<circle')
   })
 })

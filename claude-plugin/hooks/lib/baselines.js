@@ -50,7 +50,7 @@ export function reviewableText(text, maxBytes = 1024 * 1024) {
 
 /** The note Claude gets once per session, so it works well with line-by-line review. */
 export const SESSION_NOTE = [
-  'Inline Review is on: the user reviews your edits line by line in their editor (accept / reject per change).',
+  'Redline is on: the user reviews your edits line by line in their editor (accept / reject per change).',
   '- If the user rejects a change, you get a note about it. Do not redo rejected changes unless asked.',
   "- Don't rewrite or reformat code you didn't need to change: small, focused edits are easier to review.",
   '- Commit, push or open a PR only when the user asks for it.',

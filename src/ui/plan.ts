@@ -81,11 +81,11 @@ export function hoverMarkdown(h: Hunk, uri: string, opts: { label?: string; why?
       out.push('', `**Via shell:** \`${quote(why.command, 120).replace(/`/g, "'")}\``)
   }
   const links = [
-    commandLink('✅ Accept', 'inlineReview.acceptHunk', [uri, h.id]),
-    commandLink('❌ Reject', 'inlineReview.rejectHunk', [uri, h.id]),
-    commandLink('💬 Ask', 'inlineReview.ask', [uri, h.id]),
-    ...(removed && !isOneLineEdit(h) ? [commandLink('⌄ Show removed', 'inlineReview.showInline', [uri, h.id])] : []),
-    commandLink('⧉ Diff', 'inlineReview.fullDiff', [uri]),
+    commandLink('✅ Accept', 'redline.acceptHunk', [uri, h.id]),
+    commandLink('❌ Reject', 'redline.rejectHunk', [uri, h.id]),
+    commandLink('💬 Ask', 'redline.ask', [uri, h.id]),
+    ...(removed && !isOneLineEdit(h) ? [commandLink('⌄ Show removed', 'redline.showInline', [uri, h.id])] : []),
+    commandLink('⧉ Diff', 'redline.fullDiff', [uri]),
   ]
   out.push('', links.join(' &nbsp;&nbsp; '))
   if (removed) {

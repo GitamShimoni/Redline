@@ -1,4 +1,4 @@
-// Claude Code status-line command for Inline Review.
+// Claude Code status-line command for Redline.
 // Saves context % and plan usage per session to ~/.claude/inline-review/usage/<session>.json, then
 // prints your previous status line (if you had one) or a short default. Claude Code runs this on every update.
 import { spawnSync } from 'node:child_process'

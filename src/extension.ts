@@ -12,7 +12,7 @@ import { Threads } from './ui/threads'
 import { Insets, registerRichModeSetup } from './ui/insets'
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
-  const log = vscode.window.createOutputChannel('Inline Review')
+  const log = vscode.window.createOutputChannel('Redline')
   const store = new ReviewStore(log)
   const files = { scheme: 'file' }
   ctx.subscriptions.push(
@@ -40,6 +40,28 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   registerCockpit(ctx, store, threads, sidebar, log)
   registerHistory(ctx, store, log)
   registerControls(ctx, store, log)
+  // Inline Review is Redline's old name: running both would draw everything twice
+  if (vscode.extensions.getExtension('gitam.inline-review'))
+    void vscode.window
+      .showWarningMessage(
+        'Redline replaces the old Inline Review extension, which is still installed. Uninstall it?',
+        'Uninstall Inline Review',
+      )
+      .then(async (pick) => {
+        if (!pick) return
+        await vscode.commands.executeCommand('workbench.extensions.uninstallExtension', 'gitam.inline-review')
+        const name = vscode.env.appName
+        const go = await vscode.window.showInformationMessage(
+          /cursor/i.test(name)
+            ? 'Done. Quit Cursor (Cmd+Q) and open it again to finish.'
+            : 'Done. Reload the window to finish.',
+          /cursor/i.test(name) ? 'Quit Cursor now' : 'Reload now',
+        )
+        if (go)
+          await vscode.commands.executeCommand(
+            /cursor/i.test(name) ? 'workbench.action.quit' : 'workbench.action.reloadWindow',
+          )
+      })
   AccountUsage.memento = ctx.globalState
   ctx.subscriptions.push(new AccountUsage(store, log))
   ctx.subscriptions.push(new PreviewGuard(store))

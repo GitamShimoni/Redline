@@ -73,6 +73,6 @@ describe('review tree', () => {
       ['A', 'L1  +1 −1', 'diff-modified'],
       ['console.log(1)', 'L4  +1 −1  ⚠ check  ⚑ debug output', 'debug-stackframe'],
     ])
-    expect(file.children![1]!.command).toEqual({ command: 'inlineReview.openBlock', args: ['/wt/x/a.ts', h2!.id] })
+    expect(file.children![1]!.command).toEqual({ command: 'redline.openBlock', args: ['/wt/x/a.ts', h2!.id] })
   })
 })

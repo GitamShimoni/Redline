@@ -27,10 +27,10 @@ const STALE_MS = 10 * 60 * 1000
 
 /** ◷ 5h 34% · wk 12%, always on; amber at 70 %, red at 90 %. */
 export class UsageBar implements vscode.Disposable {
-  private item = vscode.window.createStatusBarItem('inlineReview.usage', vscode.StatusBarAlignment.Right, 900)
+  private item = vscode.window.createStatusBarItem('redline.usage', vscode.StatusBarAlignment.Right, 900)
   private sub: vscode.Disposable
   constructor(private store: ReviewStore) {
-    this.item.name = 'Inline Review: Claude usage'
+    this.item.name = 'Redline: Claude usage'
     this.sub = store.onDidChangeShared(() => this.update())
     this.update()
   }
@@ -41,7 +41,7 @@ export class UsageBar implements vscode.Disposable {
     if (!snap) {
       this.item.text = '◷ Claude usage'
       this.item.tooltip = 'Click to show your Claude plan usage (5-hour and weekly limits) here.'
-      this.item.command = 'inlineReview.enableAccountUsage'
+      this.item.command = 'redline.enableAccountUsage'
       this.item.backgroundColor = undefined
       return this.item.show()
     }
@@ -52,7 +52,7 @@ export class UsageBar implements vscode.Disposable {
       t ? new Date(t * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
     this.item.text = '◷ ' + usageText(snap) + (stale ? ' (as of ' + at + ')' : '')
     this.item.tooltip = `Claude plan usage\n5-hour window resets ${reset(snap.fiveHourResetsAt)}\nWeekly resets ${reset(snap.sevenDayResetsAt)}\nUpdated ${at}`
-    this.item.command = 'inlineReview.refreshUsage'
+    this.item.command = 'redline.refreshUsage'
     this.item.backgroundColor =
       level === 'high'
         ? new vscode.ThemeColor('statusBarItem.errorBackground')
@@ -86,7 +86,7 @@ export function registerCockpit(
           await fn(...args)
         } catch (err) {
           log.appendLine(id + ': ' + String(err))
-          void vscode.window.showErrorMessage('Inline Review: ' + (err instanceof Error ? err.message : String(err)))
+          void vscode.window.showErrorMessage('Redline: ' + (err instanceof Error ? err.message : String(err)))
         }
       }),
     )
@@ -130,14 +130,14 @@ export function registerCockpit(
     return live.length
   }
 
-  reg('inlineReview.openReviewWindow', async () => {
+  reg('redline.openReviewWindow', async () => {
     const n = await writeWorkspace()
     if (!n)
       return void vscode.window.showInformationMessage(
-        'Inline Review: no worktree is under review yet. Claude adds one on its first edit in a worktree.',
+        'Redline: no worktree is under review yet. Claude adds one on its first edit in a worktree.',
       )
     const current = vscode.workspace.workspaceFile?.fsPath
-    if (current === wsPath()) return void vscode.commands.executeCommand('workbench.view.extension.inlineReview')
+    if (current === wsPath()) return void vscode.commands.executeCommand('workbench.view.extension.redline')
     await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(wsPath()), { forceNewWindow: true })
   })
 
@@ -148,7 +148,7 @@ export function registerCockpit(
     }),
   )
 
-  reg('inlineReview.removeFromReview', async (arg) => {
+  reg('redline.removeFromReview', async (arg) => {
     const root = await rootFor(arg, false)
     if (!root) return
     await model.git(root)?.setActive(false)
@@ -159,7 +159,7 @@ export function registerCockpit(
 
   // ---------- ask / fix ----------
 
-  reg('inlineReview.ask', async (uriArg, id) => {
+  reg('redline.ask', async (uriArg, id) => {
     const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : vscode.window.activeTextEditor?.document.uri
     if (!uri) return
     const doc = await vscode.workspace.openTextDocument(uri)
@@ -178,7 +178,7 @@ export function registerCockpit(
     if (!ed) await vscode.window.showTextDocument(doc, { preview: false })
     await threads.open(doc, at.root, hunk, typeof id === 'string' ? undefined : ed?.selection)
   })
-  reg('inlineReview.why', async (uriArg, id) => {
+  reg('redline.why', async (uriArg, id) => {
     const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : vscode.window.activeTextEditor?.document.uri
     if (!uri) return
     const ed = await vscode.window.showTextDocument(uri, { preview: false })
@@ -190,10 +190,10 @@ export function registerCockpit(
     Hovers.forced = { uri: uri.toString(), line, until: Date.now() + 5000 }
     await vscode.commands.executeCommand('editor.action.showHover')
   })
-  reg('inlineReview.thread.ask', (reply) => threads.ask(reply as vscode.CommentReply))
-  reg('inlineReview.thread.fix', (reply) => threads.fix(reply as vscode.CommentReply))
+  reg('redline.thread.ask', (reply) => threads.ask(reply as vscode.CommentReply))
+  reg('redline.thread.fix', (reply) => threads.fix(reply as vscode.CommentReply))
 
-  reg('inlineReview.startSession', async (arg) => {
+  reg('redline.startSession', async (arg) => {
     const root = await rootFor(arg, false)
     if (!root) return
     const rowId = typeof arg === 'object' && arg && 'id' in arg ? String((arg as { id: string }).id) : ''
@@ -210,7 +210,7 @@ export function registerCockpit(
 
   // ---------- open PR ----------
 
-  reg('inlineReview.openPr', async (arg) => {
+  reg('redline.openPr', async (arg) => {
     const root = await rootFor(arg)
     if (!root) return
     const git = model.git(root)
@@ -276,7 +276,7 @@ export function registerCockpit(
 
   // ---------- the Review panel ----------
 
-  reg('inlineReview.openBlock', async (fsPath, id) => {
+  reg('redline.openBlock', async (fsPath, id) => {
     const uri = vscode.Uri.file(String(fsPath))
     if (
       !(await fs.stat(uri.fsPath).then(
@@ -284,7 +284,7 @@ export function registerCockpit(
         () => false,
       ))
     )
-      return void vscode.commands.executeCommand('inlineReview.fullDiff', uri)
+      return void vscode.commands.executeCommand('redline.fullDiff', uri)
     const ed = await vscode.window.showTextDocument(uri, { preview: false })
     await store.refreshDoc(ed.document)
     const h = store.review(uri)?.hunks.find((x) => x.id === id) ?? store.review(uri)?.hunks[0]
@@ -318,28 +318,28 @@ export function registerCockpit(
       const uri = vscode.Uri.file(b.fsPath)
       if (b.hunk)
         await vscode.commands.executeCommand(
-          accept ? 'inlineReview.acceptHunk' : 'inlineReview.rejectHunk',
+          accept ? 'redline.acceptHunk' : 'redline.rejectHunk',
           uri.toString(),
           b.hunk.id,
           { quiet: true },
         )
-      else await vscode.commands.executeCommand(accept ? 'inlineReview.acceptFile' : 'inlineReview.rejectFile', uri)
+      else await vscode.commands.executeCommand(accept ? 'redline.acceptFile' : 'redline.rejectFile', uri)
     }
   }
-  reg('inlineReview.acceptNode', (n) => bulk(n, true))
-  reg('inlineReview.rejectNode', (n) => bulk(n, false))
+  reg('redline.acceptNode', (n) => bulk(n, true))
+  reg('redline.rejectNode', (n) => bulk(n, false))
 
   // ---------- sidebar ----------
 
-  reg('inlineReview.refreshSidebar', async () => {
+  reg('redline.refreshSidebar', async () => {
     await store.refreshShared()
     await sidebar.load()
   })
-  reg('inlineReview.cleanupWorktrees', (n) => sidebar.cleanup(n))
-  reg('inlineReview.removeWorktree', (n) => sidebar.removeOne(n))
-  reg('inlineReview.openUrl', (url) => vscode.env.openExternal(vscode.Uri.parse(String(url))))
-  reg('inlineReview.focusSessions', () => vscode.commands.executeCommand('inlineReview.sessions.focus'))
-  reg('inlineReview.openPending', async (fsPath) => {
+  reg('redline.cleanupWorktrees', (n) => sidebar.cleanup(n))
+  reg('redline.removeWorktree', (n) => sidebar.removeOne(n))
+  reg('redline.openUrl', (url) => vscode.env.openExternal(vscode.Uri.parse(String(url))))
+  reg('redline.focusSessions', () => vscode.commands.executeCommand('redline.sessions.focus'))
+  reg('redline.openPending', async (fsPath) => {
     const uri = vscode.Uri.file(String(fsPath))
     if (
       !(await fs.stat(uri.fsPath).then(
@@ -347,7 +347,7 @@ export function registerCockpit(
         () => false,
       ))
     )
-      return void vscode.commands.executeCommand('inlineReview.fullDiff', uri)
+      return void vscode.commands.executeCommand('redline.fullDiff', uri)
     const ed = await vscode.window.showTextDocument(uri, { preview: false })
     await store.refreshDoc(ed.document)
     const first = store.review(uri)?.hunks[0]
@@ -357,7 +357,7 @@ export function registerCockpit(
       ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter)
     }
   })
-  reg('inlineReview.openWorktreeInReview', async (n) => {
+  reg('redline.openWorktreeInReview', async (n) => {
     const hit = sidebar.rowFor(n)
     if (!hit || hit.row.missing) return
     await updateRegistry((r) =>
@@ -369,7 +369,7 @@ export function registerCockpit(
         branch: hit.row.branch ?? undefined,
       }),
     )
-    await vscode.commands.executeCommand('inlineReview.openReviewWindow')
+    await vscode.commands.executeCommand('redline.openReviewWindow')
   })
 
   // ---------- the kill switch (shared with the Claude plugin) ----------
@@ -381,17 +381,17 @@ export function registerCockpit(
     await store.refreshShared()
     void sidebar.load()
     vscode.window.setStatusBarMessage(
-      off ? '⏻ Inline Review is off everywhere (editor and Claude)' : '$(check) Inline Review is on again',
+      off ? '⏻ Redline is off everywhere (editor and Claude)' : '$(check) Redline is on again',
       4000,
     )
   }
-  reg('inlineReview.turnOff', () => setKilled(true))
-  reg('inlineReview.turnOn', () => setKilled(false))
-  reg('inlineReview.toggle', () => setKilled(!isKilled()))
+  reg('redline.turnOff', () => setKilled(true))
+  reg('redline.turnOn', () => setKilled(false))
+  reg('redline.toggle', () => setKilled(!isKilled()))
 
   // ---------- usage tracking setup ----------
 
-  reg('inlineReview.setupUsage', async () => {
+  reg('redline.setupUsage', async () => {
     const settingsPath = path.join(home(), '.claude', 'settings.json')
     const raw = await readText(settingsPath)
     let settings: Record<string, unknown> = {}

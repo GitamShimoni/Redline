@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-Inline Review: a VS Code / Cursor extension that shows Claude's pending changes inline, Cursor-agent style, with Accept / Reject per change. **Accepted = the baseline**: a copy of each file taken by the Claude plugin just before Claude's first edit (`<git dir>/inline-review/baselines.json` + `baselines/<key>`). Pending = baseline ≠ file now. Plus a tiny Claude Code mod in `claude-plugin/` that shows "N files to review" above the prompt.
+Product name: **Redline** (extension id `gitam.redline`, plugin `redline@redline`, command ids and settings `redline.*`). Data folders keep their old names on purpose: `~/.claude/inline-review/` and `<git dir>/inline-review/` (renaming them would break existing baselines and the status-line script).
+
+Redline: a VS Code / Cursor extension that shows Claude's pending changes inline, Cursor-agent style, with Accept / Reject per change. **Accepted = the baseline**: a copy of each file taken by the Claude plugin just before Claude's first edit (`<git dir>/inline-review/baselines.json` + `baselines/<key>`). Pending = baseline ≠ file now. Plus a tiny Claude Code mod in `claude-plugin/` that shows "N files to review" above the prompt.
 
 Design: `docs/specs/2026-11-21-inline-review-design.md` (v1) and `docs/specs/2026-11-21-inline-review-v2-design.md` (v2: worktree colors, why records, Ask/Fix, Open PR, sidebar, usage). Plans in `docs/plans/`.
 
@@ -11,7 +13,7 @@ npm ci
 npm run check      # lint + format:check + typecheck + tests (run before finishing)
 npm test           # vitest: core, git (real git in temp repos), actions, model, UI planners, mod helpers
 npm run build      # esbuild -> dist/extension.js
-npm run package    # .vsix (install: code --install-extension inline-review-*.vsix; Cursor: Install from VSIX)
+npm run package    # .vsix (install: code --install-extension redline-*.vsix; Cursor: Install from VSIX)
 ```
 
 Debug in VS Code: open this folder, F5 ("Run Extension" with `--extensionDevelopmentPath=${workspaceFolder}`), after `npm run build` or `npm run watch`.
@@ -25,6 +27,7 @@ Debug in VS Code: open this folder, F5 ("Run Extension" with `--extensionDevelop
 - `claude-plugin/hooks/lib/` — pure JS shared by the mod AND the extension (colors, registry, sessions, why matching, inbox, usage, worktree/PR status). The extension imports them through esbuild. Unit-tested in `test/lib/`.
 - Communication between mod and extension is files only: `~/.claude/inline-review/` (registry.json, sessions/, usage/, Review.code-workspace) and `<worktree git dir>/inline-review/` (active, baselines.json, baselines/, history.jsonl, history/, why.jsonl, inbox.jsonl, outbox.jsonl, threads.json, stats.json). Atomic writes; JSONL readers skip bad lines.
 - `test/mod/register.test.ts` runs the mod against a fake host with real git: keep it passing when changing `register.js`.
+- `claude-plugin/hooks/band.js` — the band above the prompt, pure (`bandView`, pictures, summaries); unit-tested with a check that only documented element props are used.
 - `claude-plugin/` — Claude Code mod. Every `$` use must be in a top-level function of `hooks/register.js`. Pure helpers in `hooks/summary.js`. Never `await $.ui.open`; never let a hook failure block the turn.
 
 ## Invariants

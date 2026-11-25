@@ -45,7 +45,7 @@ export class Decorator implements vscode.Disposable {
   })
   private ghost = vscode.window.createTextEditorDecorationType({
     after: {
-      color: color('inlineReview.ghostText'),
+      color: color('redline.ghostText'),
       fontStyle: 'italic',
       margin: '0 0 0 2em',
       textDecoration: 'line-through; opacity: 0.75',
@@ -135,13 +135,13 @@ export class Lenses implements vscode.CodeLensProvider {
       const lens = (title: string, command: string, args: unknown[]) =>
         new vscode.CodeLens(range, { title, command, arguments: args })
       return [
-        lens(label, 'inlineReview.list', []),
-        lens('✅ Accept', 'inlineReview.acceptHunk', [uri, h.id]),
-        lens('❌ Reject', 'inlineReview.rejectHunk', [uri, h.id]),
-        lens('💬 Ask', 'inlineReview.ask', [uri, h.id]),
-        lens('ⓘ Why', 'inlineReview.why', [uri, h.id]),
-        ...(removed ? [lens(`⌄ ${h.oldLines.length} removed`, 'inlineReview.showInline', [uri, h.id])] : []),
-        lens('⧉ Diff', 'inlineReview.fullDiff', [uri]),
+        lens(label, 'redline.list', []),
+        lens('✅ Accept', 'redline.acceptHunk', [uri, h.id]),
+        lens('❌ Reject', 'redline.rejectHunk', [uri, h.id]),
+        lens('💬 Ask', 'redline.ask', [uri, h.id]),
+        lens('ⓘ Why', 'redline.why', [uri, h.id]),
+        ...(removed ? [lens(`⌄ ${h.oldLines.length} removed`, 'redline.showInline', [uri, h.id])] : []),
+        lens('⧉ Diff', 'redline.fullDiff', [uri]),
       ]
     })
   }
@@ -154,22 +154,22 @@ export class Lenses implements vscode.CodeLensProvider {
  */
 export class ReviewBar implements vscode.Disposable {
   private items = [
-    { text: '$(chevron-left)', tooltip: 'Previous file to review (⌥⇧[)', command: 'inlineReview.prevFile' },
-    { text: '', tooltip: 'All changes to review', command: 'inlineReview.list' },
-    { text: '$(chevron-right)', tooltip: 'Next file to review (⌥⇧])', command: 'inlineReview.nextFile' },
-    { text: '$(arrow-up)', tooltip: 'Previous change (⌥[)', command: 'inlineReview.prev' },
+    { text: '$(chevron-left)', tooltip: 'Previous file to review (⌥⇧[)', command: 'redline.prevFile' },
+    { text: '', tooltip: 'All changes to review', command: 'redline.list' },
+    { text: '$(chevron-right)', tooltip: 'Next file to review (⌥⇧])', command: 'redline.nextFile' },
+    { text: '$(arrow-up)', tooltip: 'Previous change (⌥[)', command: 'redline.prev' },
     { text: '', tooltip: 'Change at the cursor', command: undefined },
-    { text: '$(arrow-down)', tooltip: 'Next change (⌥])', command: 'inlineReview.next' },
-    { text: '❌ Reject file', tooltip: 'Reject every change in this file', command: 'inlineReview.rejectFile' },
-    { text: '✅ Accept file', tooltip: 'Accept every change in this file', command: 'inlineReview.acceptFile' },
+    { text: '$(arrow-down)', tooltip: 'Next change (⌥])', command: 'redline.next' },
+    { text: '❌ Reject file', tooltip: 'Reject every change in this file', command: 'redline.rejectFile' },
+    { text: '✅ Accept file', tooltip: 'Accept every change in this file', command: 'redline.acceptFile' },
     {
       text: '$(git-pull-request) Open PR',
       tooltip: 'Everything here is accepted: open a PR',
-      command: 'inlineReview.openPr',
+      command: 'redline.openPr',
     },
   ].map((d, i) => {
-    const it = vscode.window.createStatusBarItem('inlineReview.bar.' + i, vscode.StatusBarAlignment.Right, 1000 - i)
-    it.name = 'Inline Review: ' + d.tooltip
+    const it = vscode.window.createStatusBarItem('redline.bar.' + i, vscode.StatusBarAlignment.Right, 1000 - i)
+    it.name = 'Redline: ' + d.tooltip
     it.text = d.text
     it.tooltip = d.tooltip
     it.command = d.command
@@ -276,11 +276,11 @@ export class Hovers implements vscode.HoverProvider {
 const HOVER_CLEAR_LINES = 12
 
 const CARD_COMMANDS = [
-  'inlineReview.ask',
-  'inlineReview.acceptHunk',
-  'inlineReview.rejectHunk',
-  'inlineReview.showInline',
-  'inlineReview.fullDiff',
+  'redline.ask',
+  'redline.acceptHunk',
+  'redline.rejectHunk',
+  'redline.showInline',
+  'redline.fullDiff',
 ]
 
 /** The hover card for a change with removed code: buttons, then the removed lines. */
@@ -313,9 +313,9 @@ export class StatusBar implements vscode.Disposable {
   update(): void {
     const roots = this.store.model.roots()
     if (isKilled()) {
-      this.item.text = '⏻ Inline Review off'
-      this.item.tooltip = 'Inline Review is turned off everywhere (editor and Claude). Click to turn it back on.'
-      this.item.command = 'inlineReview.turnOn'
+      this.item.text = '⏻ Redline off'
+      this.item.tooltip = 'Redline is turned off everywhere (editor and Claude). Click to turn it back on.'
+      this.item.command = 'redline.turnOn'
       this.item.color = new vscode.ThemeColor('descriptionForeground')
       return this.item.show()
     }
@@ -331,8 +331,8 @@ export class StatusBar implements vscode.Disposable {
         }
       })
       this.item.text = '◇ Review off' + (n ? ` · ${n} file${n === 1 ? '' : 's'}` : '')
-      this.item.tooltip = `Inline Review is off in ${off.split(/[\\/]/).pop()}. Click to start reviewing here.`
-      this.item.command = { command: 'inlineReview.start', title: 'Start review here', arguments: [off] }
+      this.item.tooltip = `Redline is off in ${off.split(/[\\/]/).pop()}. Click to start reviewing here.`
+      this.item.command = { command: 'redline.start', title: 'Start review here', arguments: [off] }
       this.item.color = n ? undefined : new vscode.ThemeColor('descriptionForeground')
       return this.item.show()
     }
@@ -341,7 +341,7 @@ export class StatusBar implements vscode.Disposable {
     const removed = files.reduce((s, f) => s + f.removed, 0)
     this.item.text = `◆ ${files.length} file${files.length === 1 ? '' : 's'} to review`
     this.item.tooltip = `+${added} −${removed} lines waiting for review. Click to see them.`
-    this.item.command = 'inlineReview.list'
+    this.item.command = 'redline.list'
     this.item.color = undefined
     this.item.show()
   }
@@ -353,9 +353,9 @@ export class StatusBar implements vscode.Disposable {
   }
 }
 
-/** Serves the accepted (baseline) version of a file for the full diff: inline-review-index:/path?root=…&rel=… */
+/** Serves the accepted (baseline) version of a file for the full diff: redline-index:/path?root=…&rel=… */
 export class IndexContent implements vscode.TextDocumentContentProvider {
-  static scheme = 'inline-review-index'
+  static scheme = 'redline-index'
   constructor(private store: ReviewStore) {}
 
   static uri(root: string, rel: string, fsPath: string): vscode.Uri {

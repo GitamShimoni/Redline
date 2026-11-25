@@ -60,7 +60,7 @@ export function sessionsTree(items: SessionInput[]): Node[] {
           label: f.rel,
           description: f.status === 'added' ? 'new' : f.status === 'deleted' ? 'deleted' : `+${f.added} −${f.removed}`,
           icon: f.status === 'added' ? 'diff-added' : f.status === 'deleted' ? 'diff-removed' : 'diff-modified',
-          command: { command: 'inlineReview.openPending', args: [f.fsPath] },
+          command: { command: 'redline.openPending', args: [f.fsPath] },
         })),
         { id: 'st:' + s.root, label: statLine, icon: 'graph' },
       ],
@@ -88,7 +88,7 @@ function prNode(p: PrInfo, wt: string | undefined): Node {
     description: bits.filter(Boolean).join(' · '),
     tooltip: p.url,
     icon: p.isDraft ? 'git-pull-request-draft' : 'git-pull-request',
-    command: { command: 'inlineReview.openUrl', args: [p.url] },
+    command: { command: 'redline.openUrl', args: [p.url] },
     contextValue: wt ? 'pr-with-worktree' : 'pr',
     ...(wt ? { children: undefined } : {}),
   }
@@ -161,7 +161,7 @@ export function worktreeTree(repos: RepoWorktrees[], cleanable: (r: WorktreeRow)
           tooltip: x.path,
           icon: STATUS_ICON[x.status.kind] ?? 'circle-outline',
           contextValue: cleanable(x) ? 'wt-cleanable' : x.missing ? 'wt-missing' : 'wt',
-          command: x.pr ? { command: 'inlineReview.openUrl', args: [x.pr.url] } : undefined,
+          command: x.pr ? { command: 'redline.openUrl', args: [x.pr.url] } : undefined,
         })),
       ],
     }

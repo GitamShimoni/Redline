@@ -1,4 +1,4 @@
-// Inline Review for Claude Code: the session side of the editor review.
+// Redline for Claude Code: the session side of the editor review.
 //   - activates review in a worktree on Claude's first edit there (never stages anything)
 //   - records why each edit was made (your request + Claude's text before the edit)
 //   - holds git commands that would stage, commit, push or open a PR while changes are pending
@@ -9,6 +9,7 @@
 // Every hook catches its own failures and calls next, so Claude's turn is never blocked by us.
 
 import { bandText } from './summary.js'
+import { avatarSource, bandView, DEFAULT_MARK, summaryOf } from './band.js'
 import { lastAssistantText, whyRecord } from './lib/why.js'
 import { messagePrompt, notesContext, undelivered } from './lib/inbox.js'
 import { parseJson, parseJsonl, toJsonl } from './lib/jsonl.js'
@@ -18,12 +19,15 @@ import { FILES, WT_FILES, basename, dirname, resolvePath, userDir } from './lib/
 import { workspaceJson } from './lib/workspace.js'
 import { usageText } from './lib/usage.js'
 import { filesBy, isForMe } from './lib/sessions.js'
-import { addBaseline, baselineKey, parseManifest, reviewableText, SESSION_NOTE } from './lib/baselines.js'
+import { addBaseline, baselineKey, dropBaseline, parseManifest, reviewableText, SESSION_NOTE } from './lib/baselines.js'
 
 const POLL_MS = 2000
 const HEARTBEAT_MS = 60_000
+const PENDING_MS = 6000
+const MARK_MS = 15_000
+const CONFIRM_MS = 5000
 const WHY_MAX_LINES = 2000
-const OWN_PROMPT = /^(Fix requested in the editor \(Inline Review\)|All changes in the worktree )/
+const OWN_PROMPT = /^(Fix requested in the editor \(Redline\)|All changes in the worktree )/
 
 const S = {
   home: '',
@@ -46,6 +50,19 @@ const S = {
   /** root → pending summary */
   pending: new Map(),
   usage: null,
+  /** files Claude edited in the current turn */
+  turnFiles: new Set(),
+  /** one line on what Claude did, from its last reply */
+  summary: '',
+  /** the band shows the summary line */
+  open: true,
+  /** Accept all was pressed once: the next press within a few seconds accepts */
+  confirmUntil: 0,
+  /** something was waiting for review in this session (so "all reviewed" means something) */
+  hadPending: false,
+  /** the band picture: { source, at } */
+  mark: null,
+  lastPending: 0,
   lastBeat: 0,
   ticking: false,
 }
@@ -54,7 +71,7 @@ const S = {
 
 function logError($, where, err) {
   try {
-    $.ui.log('inline-review: ' + where + ': ' + (err && err.message ? err.message : String(err)))
+    $.ui.log('redline: ' + where + ': ' + (err && err.message ? err.message : String(err)))
   } catch {
     // logging must never throw
   }
@@ -333,9 +350,7 @@ async function deliverInbox($) {
       unbusy(err)
       return
     }
-    $.ui.toast(
-      next.kind === 'fix' ? 'Inline Review: fix request sent to Claude' : 'Inline Review: asked Claude to open the PR',
-    )
+    $.ui.toast(next.kind === 'fix' ? 'Redline: fix request sent to Claude' : 'Redline: asked Claude to open the PR')
     return
   }
 }
@@ -363,6 +378,10 @@ function tick($) {
       if (Date.now() - S.lastBeat > HEARTBEAT_MS) {
         await heartbeat($)
         await refresh($)
+      } else if (!S.busy && Date.now() - S.lastPending > PENDING_MS) {
+        // Accepts and rejects in the editor show up here within seconds
+        S.lastPending = Date.now()
+        await refresh($)
       }
     } catch (err) {
       logError($, 'polling the inbox', err)
@@ -381,9 +400,7 @@ async function openInEditor($) {
     const r = await $.process.run([S.editor, ws], { timeoutMs: 15000 }).catch(() => null)
     if (r && r.exitCode === 0) return
   }
-  $.ui.toast(
-    `Could not open the editor. Put the "${S.editor}" command on PATH, or run /inline-review editor cursor|code.`,
-  )
+  $.ui.toast(`Could not open the editor. Put the "${S.editor}" command on PATH, or run /redline editor cursor|code.`)
 }
 
 // ---------- hooks ----------
@@ -399,18 +416,25 @@ async function start($) {
   try {
     const e = await $.store.get('editor')
     if (e === 'code' || e === 'cursor') S.editor = e
+    const open = await $.store.get('details')
+    if (typeof open === 'boolean') S.open = open
   } catch (err) {
     logError($, 'settings', err)
   }
   try {
+    S.summary = summaryOf(lastAssistantText(await $.session.messages()))
+  } catch (err) {
+    logError($, 'reading the session', err)
+  }
+  try {
     await $.command.register({
-      name: 'inline-review',
+      name: 'redline',
       description: 'Review in your editor: status, open, start, on|off, editor code|cursor',
       argumentHint: '[off|on|open|start|editor code|editor cursor]',
       immediate: true,
     })
   } catch (err) {
-    logError($, 'registering /inline-review', err)
+    logError($, 'registering /redline', err)
   }
   await heartbeat($)
   await refresh($)
@@ -437,6 +461,7 @@ async function afterEdit($, file, newText) {
   if (!(await refreshActive($, wt))) await activate($, wt)
   else if (!S.mine.has(wt.root)) await registerWorktree($, wt)
   S.mine.add(wt.root)
+  S.turnFiles.add(file)
   await recordWhy($, wt, file, newText)
   await pendingOf($, wt)
   $.ui.invalidate('ui.render')
@@ -508,7 +533,7 @@ async function absorbShellChanges($) {
   }
 }
 
-/** /inline-review start: turns review on in the session's repo (changes from now on). */
+/** /redline start: turns review on in the session's repo (changes from now on). */
 async function reviewHere($, root) {
   const wt = await worktreeOf($, root)
   if (!wt) return
@@ -525,20 +550,20 @@ async function runCommand($, e) {
   if (m) {
     S.editor = m[1]
     await $.store.set('editor', S.editor)
-    return { text: 'Inline Review opens the review window with: ' + S.editor + '.' }
+    return { text: 'Redline opens the review window with: ' + S.editor + '.' }
   }
   if (arg === 'off') {
     await setOff($, true)
     return {
-      text: 'Inline Review is off everywhere: no review, nothing above the prompt, and nothing in the editor. /inline-review on turns it back on.',
+      text: 'Redline is off everywhere: no review, nothing above the prompt, and nothing in the editor. /redline on turns it back on.',
     }
   }
   if (arg === 'on') {
     await setOff($, false)
     await refresh($)
-    return { text: 'Inline Review is on again.' }
+    return { text: 'Redline is on again.' }
   }
-  if (await isOff($)) return { text: 'Inline Review is off. /inline-review on turns it back on.' }
+  if (await isOff($)) return { text: 'Redline is off. /redline on turns it back on.' }
   if (arg === 'open') {
     await openInEditor($)
     return {}
@@ -557,9 +582,88 @@ async function runCommand($, e) {
   return { text: parts.map(([root, s]) => basename(root) + ': ' + bandText(s)).join('\n') }
 }
 
+/** The band picture: the user's avatar.svg / .png / .jpg in ~/.claude/inline-review, else Redline's mark. */
+async function loadMark($) {
+  if (S.mark && Date.now() - S.mark.at < MARK_MS) return S.mark.source
+  const dir = userDir(S.home)
+  let source = avatarSource('svg', await readFile($, dir + '/avatar.svg'))
+  if (!source) {
+    const out = await run($, [
+      'sh',
+      '-c',
+      'cd "$1" 2>/dev/null || exit 0; for f in avatar.png avatar.jpg avatar.jpeg; do if [ -f "$f" ]; then echo "$f"; base64 < "$f" | tr -d "\\n"; exit 0; fi; done',
+      '_',
+      dir,
+    ])
+    if (out && out.includes('\n')) {
+      const [name, data] = [out.slice(0, out.indexOf('\n')), out.slice(out.indexOf('\n') + 1)]
+      source = avatarSource(name.endsWith('.png') ? 'png' : 'jpg', data)
+    }
+  }
+  S.mark = { source: source || avatarSource('svg', DEFAULT_MARK), at: Date.now() }
+  return S.mark.source
+}
+
+/** Accept all: every file this session changed is accepted as it is now (the editor's History can undo it). */
+async function acceptAllMine($) {
+  let n = 0
+  for (const wt of await myWorktrees($)) {
+    const files = await myPendingIn($, wt)
+    if (!files.length) continue
+    const mp = wt.irDir + '/baselines.json'
+    let manifest = parseManifest(await readFile($, mp))
+    for (const file of files) {
+      const e = manifest.files[file]
+      if (!e) continue
+      const base = e.existed ? await readFile($, wt.irDir + '/baselines/' + e.key) : null
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+      if (base !== null) await writeFile($, wt.irDir + '/history/' + id, base)
+      await appendLine($, wt.irDir + '/history.jsonl', {
+        id,
+        ts: Date.now(),
+        action: 'accept',
+        scope: 'file',
+        file,
+        rel: file.startsWith(wt.root + '/') ? file.slice(wt.root.length + 1) : basename(file),
+        lines: 'whole file',
+        sessionId: S.sessionId,
+        restores: 'baseline',
+        hadText: base !== null,
+      })
+      manifest = dropBaseline(manifest, file)
+      n++
+    }
+    // Re-read just before writing: the editor writes this file too
+    let fresh = parseManifest(await readFile($, mp))
+    for (const file of files) fresh = dropBaseline(fresh, file)
+    await writeFile($, mp, JSON.stringify(fresh, null, 1))
+    await pendingOf($, wt)
+  }
+  return n
+}
+
+async function pressAcceptAll($) {
+  if (Date.now() > S.confirmUntil) {
+    S.confirmUntil = Date.now() + CONFIRM_MS
+    $.clock.after(CONFIRM_MS + 50, async () => $.ui.invalidate('ui.render'))
+    $.ui.invalidate('ui.render')
+    return
+  }
+  S.confirmUntil = 0
+  const n = await acceptAllMine($)
+  $.ui.toast(n ? `Accepted ${n} file${n === 1 ? '' : 's'} (undo in the editor's History)` : 'Nothing to accept')
+  $.ui.invalidate('ui.render')
+}
+
+async function toggleDetails($) {
+  S.open = !S.open
+  $.ui.invalidate('ui.render')
+  await $.store.set('details', S.open).catch((err) => logError($, 'settings', err))
+}
+
 async function band($, e) {
   const reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
-  const parts = []
+  const worktrees = []
   let files = 0
   for (const [root, s] of S.pending) {
     if (!s.files || !S.mine.has(root)) continue
@@ -567,29 +671,47 @@ async function band($, e) {
     const n = wt && S.sessionId ? (await myPendingIn($, wt)).length : s.files
     if (!n) continue
     const entry = reg.worktrees.find((w) => w.path === root)
-    parts.push(paletteEntry(entry && entry.color).emoji + ' ' + basename(root) + ' ' + n)
+    const color = paletteEntry(entry && entry.color)
+    worktrees.push({ name: (entry && entry.name) || basename(root), files: n, rgb: color.rgb, emoji: color.emoji })
     files += n
   }
+  if (files) S.hadPending = true
+  const editing = S.busy && S.turnFiles.size > 0
+  const state = editing ? 'editing' : files ? 'review' : S.hadPending ? 'done' : null
+  if (!state) return null
   const u = S.usage
   const usage = u ? (u.contextPct != null ? 'ctx ' + Math.round(u.contextPct) + '% · ' : '') + usageText(u) : ''
-  if (!files && !usage) return null
-  const { Box, Text, Button } = $.ui.resolve(e)
   const desktop = e.surface !== 'terminal'
-  const btn = (key, label, onPress) => Button(desktop ? { key, label, onPress } : { key, label, onPress, plain: true })
-  const children = []
-  if (files) children.push(Text({ children: [parts.join('  ') + ' to review'] }))
-  if (usage) children.push(Text({ dimColor: true, children: [usage] }))
-  if (files) {
-    const open = () => {
-      openInEditor($).catch((err) => logError($, 'open', err))
-    }
-    children.push(btn('ir-open', 'Open in editor', open))
+  const summary = editing
+    ? S.prompt
+      ? 'Working on: ' + summaryOf(S.prompt, 140)
+      : ''
+    : state === 'review'
+      ? S.summary
+      : ''
+  const safe = (fn) => () => {
+    fn().catch((err) => logError($, 'band', err))
   }
-  return Box({
-    flexDirection: 'row',
-    columnGap: 1,
-    children: [Text({ color: 'blue', bold: true, children: ['◇'] }), ...children],
-  })
+  return bandView(
+    $.ui.resolve(e),
+    {
+      state,
+      desktop,
+      mark: desktop ? await loadMark($) : null,
+      editingFiles: S.turnFiles.size,
+      files,
+      worktrees,
+      summary,
+      open: S.open,
+      confirming: Date.now() < S.confirmUntil,
+      usage,
+    },
+    {
+      review: safe(() => openInEditor($)),
+      acceptAll: safe(() => pressAcceptAll($)),
+      toggle: safe(() => toggleDetails($)),
+    },
+  )
 }
 
 export function register(on) {
@@ -639,6 +761,9 @@ export function register(on) {
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       S.busy = true
+      S.turnFiles = new Set()
+      if (![...S.pending.values()].some((p) => p.files)) S.hadPending = false
+      $.ui.invalidate('ui.render')
       heartbeat($).catch((err) => logError($, 'heartbeat', err))
       try {
         if (!(await isOff($))) await turnSnapshot($)
@@ -654,6 +779,12 @@ export function register(on) {
     if (e.agentId) return result
     try {
       S.busy = false
+      try {
+        const said = summaryOf(lastAssistantText(await $.session.messages()))
+        if (said && S.turnFiles.size) S.summary = said
+      } catch (err) {
+        logError($, 'reading the session', err)
+      }
       if (await isOff($)) return result
       await absorbShellChanges($)
       await heartbeat($)
@@ -695,12 +826,12 @@ export function register(on) {
     return next(e)
   })
 
-  on('command.run', { command: 'inline-review' }, async ($, e) => {
+  on('command.run', { command: 'redline' }, async ($, e) => {
     try {
       return await runCommand($, e)
     } catch (err) {
-      logError($, '/inline-review', err)
-      return { text: 'Inline Review could not run: ' + (err && err.message ? err.message : String(err)) }
+      logError($, '/redline', err)
+      return { text: 'Redline could not run: ' + (err && err.message ? err.message : String(err)) }
     }
   })
 

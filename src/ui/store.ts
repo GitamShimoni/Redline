@@ -39,7 +39,7 @@ export function changeSignature(...parts: unknown[]): string {
   return JSON.stringify(parts)
 }
 
-export const config = () => vscode.workspace.getConfiguration('inlineReview')
+export const config = () => vscode.workspace.getConfiguration('redline')
 /** The kill switch (~/.claude/inline-review/off), shared with the Claude plugin. Set by the store. */
 let killed = false
 export const isKilled = () => killed
@@ -203,7 +203,7 @@ export class ReviewStore implements vscode.Disposable {
       const root = await GitRaw.findRoot(f.uri.fsPath, this.gitPath)
       if (root && !this.model.roots().includes(root)) await this.model.addRepo(root, this.gitPath)
     }
-    if (!this.model.roots().length) this.log.appendLine('No git repository in this workspace: Inline Review stays off.')
+    if (!this.model.roots().length) this.log.appendLine('No git repository in this workspace: Redline stays off.')
     // The mod's files (registry, sessions, usage) live outside the workspace
     const shared = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(vscode.Uri.file(userPath()), '**/*'),
@@ -272,7 +272,7 @@ export class ReviewStore implements vscode.Disposable {
         void this.refreshShared()
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('inlineReview')) void this.refreshAll()
+        if (e.affectsConfiguration('redline')) void this.refreshAll()
       }),
     )
     await this.refreshAll()
@@ -402,10 +402,10 @@ export class ReviewStore implements vscode.Disposable {
     if (signature === this.lastSignature && active === this.lastActive) return
     this.lastSignature = signature
     this.lastActive = active
-    void vscode.commands.executeCommand('setContext', 'inlineReview.hasPending', this.hasPending())
+    void vscode.commands.executeCommand('setContext', 'redline.hasPending', this.hasPending())
     void vscode.commands.executeCommand(
       'setContext',
-      'inlineReview.fileHasPending',
+      'redline.fileHasPending',
       !!rev && (rev.hunks.length > 0 || rev.status === 'binary' || rev.status === 'tooLarge'),
     )
     this.emitter.fire()

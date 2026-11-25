@@ -1,8 +1,10 @@
 {
-  "name": "inline-review",
-  "displayName": "Inline Review",
-  "version": "0.5.0",
-  "description": "Shows above the prompt when Claude's changes are waiting for review in your editor (with the Inline Review VS Code / Cursor extension)",
-  "author": { "name": "Gitam" },
+  "name": "redline",
+  "displayName": "Redline",
+  "version": "1.0.0",
+  "description": "Redline for Claude Code: shows what's waiting for your review above the prompt, with Accept all, and tells Claude how review works. Pairs with the Redline editor extension.",
+  "author": {
+    "name": "Gitam"
+  },
   "keywords": ["review", "diff", "mod"]
 }

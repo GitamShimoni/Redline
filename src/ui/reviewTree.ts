@@ -80,7 +80,7 @@ function blockNode(b: Block, current?: string): Node {
     icon: here ? 'debug-stackframe' : kind === 'add' ? 'diff-added' : kind === 'del' ? 'diff-removed' : 'diff-modified',
     iconColor: here ? 'warn' : b.risk === 'high' ? 'high' : kind,
     contextValue: h ? 'block' : 'block-file',
-    command: { command: 'inlineReview.openBlock', args: [b.fsPath, h ? h.id : null] },
+    command: { command: 'redline.openBlock', args: [b.fsPath, h ? h.id : null] },
   }
 }
 
@@ -114,7 +114,7 @@ export function reviewTree(input: ReviewInput): { nodes: Node[]; message: string
             description: 'click to open a PR',
             icon: 'git-pull-request',
             contextValue: 'ready',
-            command: { command: 'inlineReview.openPr', args: [root] },
+            command: { command: 'redline.openPr', args: [root] },
           }
         }),
       ],

@@ -33,7 +33,7 @@ class Note implements vscode.Comment {
   ) {
     this.author = { name: who }
     this.body = new vscode.MarkdownString(text, true)
-    this.body.isTrusted = { enabledCommands: ['inlineReview.startSession'] }
+    this.body.isTrusted = { enabledCommands: ['redline.startSession'] }
   }
 }
 
@@ -49,7 +49,7 @@ interface Live {
  * Fix → a message to the live session that owns the worktree; its result is a new change to review.
  */
 export class Threads implements vscode.Disposable {
-  private ctl = vscode.comments.createCommentController('inline-review', 'Inline Review')
+  private ctl = vscode.comments.createCommentController('redline', 'Redline')
   private live = new Map<vscode.CommentThread, Live>()
   private loaded = new Set<string>()
   private subs: vscode.Disposable[] = []
@@ -106,7 +106,7 @@ export class Threads implements vscode.Disposable {
     )
     thread.label = `${this.store.labelOf(root)} · lines ${saved.start + 1}–${saved.end + 1}`
     thread.canReply = true
-    thread.contextValue = 'inlineReview'
+    thread.contextValue = 'redline'
     thread.collapsibleState = expand
       ? vscode.CommentThreadCollapsibleState.Expanded
       : vscode.CommentThreadCollapsibleState.Collapsed
@@ -202,7 +202,7 @@ export class Threads implements vscode.Disposable {
     const live = this.store.liveBeat(writer) ?? this.store.liveSession(l.root)
     if (!live) {
       l.saved.fixes.push({ id: '', ts: Date.now(), state: 'no-session' })
-      this.push(l, 'Inline Review', this.noSessionText(l.root))
+      this.push(l, 'Redline', this.noSessionText(l.root))
       await this.save(l.root)
       return
     }
@@ -217,7 +217,7 @@ export class Threads implements vscode.Disposable {
     l.saved.fixes.push({ id: msg.id, ts: msg.ts, state: 'queued' })
     this.push(
       l,
-      'Inline Review',
+      'Redline',
       `⏳ queued for ${this.store.labelOf(l.root)}` + (live.state === 'busy' ? ' · Claude is busy, it runs next' : ''),
     )
     await bumpStat(dir, 'fixed')
@@ -226,7 +226,7 @@ export class Threads implements vscode.Disposable {
 
   private noSessionText(root: string): string {
     const args = encodeURIComponent(JSON.stringify([root]))
-    return `No live Claude session works in ${this.store.labelOf(root)} right now. [Start a session here](command:inlineReview.startSession?${args}) and send the fix again.`
+    return `No live Claude session works in ${this.store.labelOf(root)} right now. [Start a session here](command:redline.startSession?${args}) and send the fix again.`
   }
 
   /** Moves fix statuses along: queued → sent (the mod delivered it) → done (the session went idle after). */
@@ -247,11 +247,11 @@ export class Threads implements vscode.Disposable {
           if (f.state === 'queued' && sent) {
             f.state = 'sent'
             f.ts = sent.ts
-            this.push(l, 'Inline Review', `➜ sent to ${this.store.labelOf(root)}: Claude is working on it`)
+            this.push(l, 'Redline', `➜ sent to ${this.store.labelOf(root)}: Claude is working on it`)
             changed = true
           } else if (f.state === 'sent' && beat && beat.state === 'idle' && beat.ts > f.ts + 1000) {
             f.state = 'done'
-            this.push(l, 'Inline Review', '✓ done: review the new change below')
+            this.push(l, 'Redline', '✓ done: review the new change below')
             changed = true
           }
         }

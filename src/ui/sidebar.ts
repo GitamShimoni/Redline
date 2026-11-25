@@ -71,7 +71,7 @@ class Tree implements vscode.TreeDataProvider<Node> {
 /** The Review sidebar: Sessions, Pull requests (→ main / → staging), Worktrees with Clean up. */
 export class Sidebar implements vscode.Disposable {
   private sessions = new Tree()
-  private reviewView = vscode.window.createTreeView('inlineReview.sessions', { treeDataProvider: this.sessions })
+  private reviewView = vscode.window.createTreeView('redline.sessions', { treeDataProvider: this.sessions })
   /** The blocks shown in the Review panel, so its buttons can act on a node. */
   blocks: Block[] = []
   private drawTimer: NodeJS.Timeout | undefined
@@ -88,8 +88,8 @@ export class Sidebar implements vscode.Disposable {
   ) {
     this.subs.push(
       this.reviewView,
-      vscode.window.registerTreeDataProvider('inlineReview.pullRequests', this.prs),
-      vscode.window.registerTreeDataProvider('inlineReview.worktrees', this.worktrees),
+      vscode.window.registerTreeDataProvider('redline.pullRequests', this.prs),
+      vscode.window.registerTreeDataProvider('redline.worktrees', this.worktrees),
       store.onDidChange(() => this.scheduleDraw()),
       store.onDidChangeShared(() => this.scheduleDraw()),
       vscode.window.onDidChangeTextEditorSelection(() => this.scheduleDraw(400)),
@@ -224,10 +224,10 @@ export class Sidebar implements vscode.Disposable {
     const off: Node[] = [
       {
         id: 'off',
-        label: 'Inline Review is off',
+        label: 'Redline is off',
         description: 'click to turn it on',
         icon: 'debug-disconnect',
-        command: { command: 'inlineReview.turnOn', args: [] },
+        command: { command: 'redline.turnOn', args: [] },
       },
     ]
     this.sessions.set(off)
@@ -305,7 +305,7 @@ export class Sidebar implements vscode.Disposable {
     }
     if (!plans.some((p) => p.plan.remove.length || p.plan.prune)) {
       void vscode.window.showInformationMessage(
-        'Inline Review: nothing to clean up.' + (lines.length ? ' ' + lines.join('; ') : ''),
+        'Redline: nothing to clean up.' + (lines.length ? ' ' + lines.join('; ') : ''),
       )
       return
     }

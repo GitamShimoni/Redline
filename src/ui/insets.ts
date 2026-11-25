@@ -56,7 +56,7 @@ export class Insets implements vscode.Disposable {
     this.subs = [
       store.onDidChange(() => this.drawAll()),
       vscode.window.onDidChangeVisibleTextEditors(() => this.drawAll()),
-      vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('inlineReview') && this.drawAll()),
+      vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('redline') && this.drawAll()),
     ]
     this.drawAll()
   }
@@ -110,11 +110,11 @@ export class Insets implements vscode.Disposable {
         })
         inset.webview.onDidReceiveMessage((m: { cmd?: string }) => {
           const cmd = {
-            accept: 'inlineReview.acceptHunk',
-            reject: 'inlineReview.rejectHunk',
-            ask: 'inlineReview.ask',
-            why: 'inlineReview.why',
-            diff: 'inlineReview.fullDiff',
+            accept: 'redline.acceptHunk',
+            reject: 'redline.rejectHunk',
+            ask: 'redline.ask',
+            why: 'redline.why',
+            diff: 'redline.fullDiff',
           }[m.cmd ?? '']
           if (cmd) void vscode.commands.executeCommand(cmd, uri, h.id)
         })
@@ -130,7 +130,7 @@ export class Insets implements vscode.Disposable {
   }
 }
 
-const EXTENSION_ID = 'gitam.inline-review'
+const EXTENSION_ID = 'gitam.redline'
 
 /**
  * Rich mode needs one line in the editor's argv.json ("enable-proposed-api") and a restart. The command
@@ -158,17 +158,31 @@ export function registerRichModeSetup(ctx: vscode.ExtensionContext, log: vscode.
     )
   }
   ctx.subscriptions.push(
-    vscode.commands.registerCommand('inlineReview.enableRichMode', () =>
-      enable().catch((err) => vscode.window.showErrorMessage('Inline Review: ' + String(err))),
+    vscode.commands.registerCommand('redline.enableRichMode', () =>
+      enable().catch((err) => vscode.window.showErrorMessage('Redline: ' + String(err))),
     ),
   )
+  // Rich mode was on for the old name (inline-review): switch it on for Redline too, then ask for one restart
+  const migrate = async () => {
+    const file = argvPath(vscode.env.appName, os.homedir())
+    const text = await fs.readFile(file, 'utf8').catch(() => '')
+    if (!text.includes('"gitam.inline-review"') || text.includes(`"${EXTENSION_ID}"`)) return false
+    await fs.writeFile(file + '.redline-backup', text)
+    await fs.writeFile(file, withProposedApi(text, EXTENSION_ID))
+    log.appendLine('Rich mode: carried over to ' + EXTENSION_ID + ' in ' + file)
+    void vscode.window.showInformationMessage(
+      `Redline: quit ${vscode.env.appName} completely (Cmd+Q) and open it again once, to bring back the Accept / Reject blocks.`,
+    )
+    return true
+  }
   // Offer it once, the first time an editor is open and rich mode isn't available yet
   const offer = async () => {
-    if (config().get<string>('style', 'auto') === 'classic' || ctx.globalState.get('inlineReview.richOffered')) return
+    if (await migrate().catch(() => false)) return
+    if (config().get<string>('style', 'auto') === 'classic' || ctx.globalState.get('redline.richOffered')) return
     if (!vscode.window.activeTextEditor || insetsAvailable()) return
-    await ctx.globalState.update('inlineReview.richOffered', true)
+    await ctx.globalState.update('redline.richOffered', true)
     const pick = await vscode.window.showInformationMessage(
-      'Inline Review can show changes like Cursor: real Accept / Reject buttons and removed code as red rows, inside the file. Turn on rich mode? (one-time setup, then restart)',
+      'Redline can show changes like Cursor: real Accept / Reject buttons and removed code as red rows, inside the file. Turn on rich mode? (one-time setup, then restart)',
       'Turn on',
       'Not now',
     )

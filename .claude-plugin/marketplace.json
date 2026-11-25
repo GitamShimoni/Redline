@@ -1,7 +1,13 @@
 {
-  "name": "inline-review",
-  "owner": { "name": "Gitam" },
+  "name": "redline",
+  "owner": {
+    "name": "Gitam"
+  },
   "plugins": [
-    { "name": "inline-review", "source": "./claude-plugin", "description": "Shows above the prompt when changes are waiting for review in your editor" }
+    {
+      "name": "redline",
+      "source": "./claude-plugin",
+      "description": "Review Claude's edits line by line in your editor"
+    }
   ]
 }

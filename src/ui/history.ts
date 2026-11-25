@@ -96,7 +96,7 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     timer = setTimeout(() => void draw(), 300)
   }
 
-  const view = vscode.window.createTreeView('inlineReview.history', { treeDataProvider: tree })
+  const view = vscode.window.createTreeView('redline.history', { treeDataProvider: tree })
   ctx.subscriptions.push(view, store.onDidChange(schedule))
   void draw()
 
@@ -107,7 +107,7 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
           await fn(...args)
         } catch (err) {
           log.appendLine(id + ': ' + String(err))
-          void vscode.window.showErrorMessage('Inline Review: ' + (err instanceof Error ? err.message : String(err)))
+          void vscode.window.showErrorMessage('Redline: ' + (err instanceof Error ? err.message : String(err)))
         }
       }),
     )
@@ -183,8 +183,8 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     await draw()
   }
 
-  reg('inlineReview.undoHistory', undo)
-  reg('inlineReview.refreshHistory', draw)
+  reg('redline.undoHistory', undo)
+  reg('redline.refreshHistory', draw)
 
   /** The repository a command is about: the active editor's, else the only one, else ask. */
   const pickRepo = async (placeHolder: string): Promise<string | undefined> => {
@@ -204,9 +204,9 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     return pick?.p
   }
 
-  reg('inlineReview.newTask', async () => {
+  reg('redline.newTask', async () => {
     const repo = await pickRepo('New task in which repository?')
-    if (!repo) return void vscode.window.showInformationMessage('Inline Review: no git repository in this workspace.')
+    if (!repo) return void vscode.window.showInformationMessage('Redline: no git repository in this workspace.')
     const raw = await vscode.window.showInputBox({
       prompt: `New task in ${path.basename(repo)}: Claude starts in its own worktree (.claude/worktrees/<name>)`,
       placeHolder: 'short name, e.g. fix-login',
@@ -220,17 +220,16 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     term.sendText(name ? `claude --worktree ${name}` : 'claude --worktree')
   })
 
-  reg('inlineReview.addClaudeNotes', async () => {
+  reg('redline.addClaudeNotes', async () => {
     const repo = await pickRepo("Add review notes to which repository's CLAUDE.md?")
     if (!repo) return
     const file = path.join(repo, 'CLAUDE.md')
     const old = await fs.readFile(file, 'utf8').catch(() => '')
-    if (old.includes('Inline Review')) {
+    if (old.includes('Redline')) {
       await vscode.window.showTextDocument(vscode.Uri.file(file))
       return void vscode.window.setStatusBarMessage('$(check) CLAUDE.md already has the review notes', 3000)
     }
-    const block =
-      '\n## Code review\n\n' + SESSION_NOTE.replace('Inline Review is on:', 'This repo uses Inline Review:') + '\n'
+    const block = '\n## Code review\n\n' + SESSION_NOTE.replace('Redline is on:', 'This repo uses Redline:') + '\n'
     await fs.writeFile(file, (old ? old.replace(/\n*$/, '\n') : '# CLAUDE.md\n') + block)
     await vscode.window.showTextDocument(vscode.Uri.file(file))
     vscode.window.setStatusBarMessage('$(check) Added review notes to CLAUDE.md', 3000)
