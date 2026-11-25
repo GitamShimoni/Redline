@@ -45,7 +45,14 @@ const RISK_TEXT: Record<Risk, string> = { high: '⚠ high risk', medium: '⚠ ch
 /** The line a change is best recognised by: its first non-empty new line, else what it removed. */
 function snippet(b: Block): string {
   const h = b.hunk
-  if (!h) return b.kind === 'deleted' ? 'File deleted' : b.kind === 'conflict' ? 'Merge conflict' : 'Whole file'
+  if (!h)
+    return b.kind === 'deleted'
+      ? 'File deleted'
+      : b.kind === 'conflict'
+        ? 'Merge conflict'
+        : b.kind === 'empty'
+          ? 'New empty file'
+          : 'Whole file'
   const clean = (l: string) => l.trim().replace(/\s+/g, ' ')
   const added = h.newLines.map(clean).find(Boolean)
   if (added) return added.slice(0, 70)

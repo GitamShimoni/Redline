@@ -473,7 +473,16 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const root = await pickRoot(true)
     if (root) await start(root)
   })
+  /** A file reviewed as a whole (new empty, binary, too large): the change-level keys act on the file. */
+  const wholeFile = (u: unknown): vscode.Uri | undefined => {
+    const uri = toUri(u) ?? vscode.window.activeTextEditor?.document.uri
+    const rev = uri && store.review(uri)
+    return rev && !rev.hunks.length && ['added', 'binary', 'tooLarge'].includes(rev.status) ? uri : undefined
+  }
+
   reg('redline.acceptHunk', async (u, id, opts) => {
+    const whole = wholeFile(u)
+    if (whole) return withAdvance(whole, () => doAcceptFile(whole))
     const t = await target(u, id)
     if (!t) return
     const before = pendingKeys()
@@ -486,6 +495,8 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
   })
   reg('redline.rejectHunk', async (u, id, opts) => {
+    const whole = wholeFile(u)
+    if (whole) return withAdvance(whole, () => doRejectFile(whole))
     const t = await target(u, id)
     if (!t) return
     // Rejecting the only change of a new file is rejecting the file: it's deleted (after a confirm)

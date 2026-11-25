@@ -19,6 +19,9 @@ export function insetHtml(
     position?: string
     /** the editor's tab size, so removed lines with tabs line up with the code */
     tabSize?: number
+    /** a whole-file block: what it is ("New empty file"), and file-level buttons */
+    note?: string
+    wholeFile?: boolean
   },
 ): string {
   const removed = h.oldLines
@@ -56,10 +59,10 @@ export function insetHtml(
 </style></head><body>
 <div class="row bar">
   <span class="chip">${esc(opts.label)}${opts.position ? ' · ' + esc(opts.position) : ''}</span>
-  <button class="accept" data-cmd="accept">✓ Accept<span class="key">${k('⌥⌘Y', 'Ctrl+Alt+Y')}</span></button>
-  <button class="reject" data-cmd="reject">✕ Reject<span class="key">${k('⌥⌘N', 'Ctrl+Alt+N')}</span></button>
-  <button class="ghost" data-cmd="ask">Ask</button>
-  <button class="ghost" data-cmd="why">Why</button>
+  ${opts.note ? `<span class="chip">${esc(opts.note)}</span>` : ''}
+  <button class="accept" data-cmd="accept">✓ Accept${opts.wholeFile ? ' file' : ''}<span class="key">${k('⌥⌘Y', 'Ctrl+Alt+Y')}</span></button>
+  <button class="reject" data-cmd="reject">✕ Reject${opts.wholeFile ? ' file' : ''}<span class="key">${k('⌥⌘N', 'Ctrl+Alt+N')}</span></button>
+  ${opts.wholeFile ? '' : '<button class="ghost" data-cmd="ask">Ask</button>\n  <button class="ghost" data-cmd="why">Why</button>'}
   <button class="ghost" data-cmd="diff">Diff</button>
   ${opts.risk && opts.risk !== 'low' ? `<span class="risk ${esc(opts.risk)}">${opts.risk === 'high' ? '⚠ High risk' : 'Medium risk'}</span>` : ''}
   ${(opts.flags ?? []).map((f) => `<span class="flag">⚑ ${esc(f)}</span>`).join('')}

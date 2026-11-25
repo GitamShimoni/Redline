@@ -128,6 +128,20 @@ export class Lenses implements vscode.CodeLensProvider {
     if (!rev) return []
     const uri = doc.uri.toString()
     const label = this.store.labelOf(rev.root)
+    // A new empty file (or a binary / too large one): one row for the whole file
+    const note = { added: 'New empty file', binary: 'Binary file', tooLarge: 'File too large to show' }[
+      rev.status as string
+    ]
+    if (!rev.hunks.length && note) {
+      const range = new vscode.Range(0, 0, 0, 0)
+      const lens = (title: string, command: string, args: unknown[]) =>
+        new vscode.CodeLens(range, { title, command, arguments: args })
+      return [
+        lens(label + ' · ' + note, 'redline.list', []),
+        lens('✅ Accept file', 'redline.acceptFile', [uri]),
+        lens('❌ Reject file', 'redline.rejectFile', [uri]),
+      ]
+    }
     return rev.hunks.flatMap((h) => {
       const at = anchorLine(h, doc.lineCount)
       const range = new vscode.Range(at, 0, at, 0)

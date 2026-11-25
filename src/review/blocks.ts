@@ -13,7 +13,7 @@ export interface Block {
   rel: string
   /** null for a whole-file change (deleted, binary, too large) */
   hunk: Hunk | null
-  kind: 'change' | 'deleted' | 'binary' | 'conflict'
+  kind: 'change' | 'deleted' | 'binary' | 'conflict' | 'empty'
   added: number
   removed: number
   sessionId: string | null
@@ -75,6 +75,10 @@ export async function computeBlocks(
     if (!rev) continue
     if (rev.status === 'binary' || rev.status === 'tooLarge') {
       out.push(whole('binary'))
+      continue
+    }
+    if (!rev.hunks.length && rev.status === 'added') {
+      out.push(whole('empty')) // a new empty file: nothing to show line by line, still to review
       continue
     }
     for (const h of rev.hunks) {

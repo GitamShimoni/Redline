@@ -1,4 +1,5 @@
 import * as vscode from 'vscode'
+import type { Hunk } from '../core/hunks'
 import { paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
@@ -75,8 +76,10 @@ export class Insets implements vscode.Disposable {
   private draw(ed: vscode.TextEditor): void {
     const on = richMode()
     const rev = on ? this.store.review(ed.document.uri) : undefined
-    const hunks = rev?.hunks ?? []
-    const sig = JSON.stringify([rev?.root, hunks.map((h) => h.id + '@' + h.newStart)])
+    // A new empty file (or a binary / too large one) has no lines to show: one block for the whole file
+    const whole = !!rev && !rev.hunks.length && WHOLE_FILE[rev.status] !== undefined
+    const hunks = whole ? [fileHunk()] : (rev?.hunks ?? [])
+    const sig = JSON.stringify([rev?.root, rev?.status, hunks.map((h) => h.id + '@' + h.newStart)])
     const cur = this.byEditor.get(ed)
     if (cur && cur.sig === sig) return
     for (const i of cur?.insets ?? []) i.dispose()
@@ -107,16 +110,21 @@ export class Insets implements vscode.Disposable {
           flags: [...new Set(flags.map((f) => FLAG_LABEL[f.kind]))],
           position: hunks.length > 1 ? `${index + 1} of ${hunks.length} in this file` : '',
           tabSize: typeof ed.options.tabSize === 'number' ? ed.options.tabSize : 4,
+          ...(whole ? { note: WHOLE_FILE[rev.status], wholeFile: true } : {}),
         })
         inset.webview.onDidReceiveMessage((m: { cmd?: string }) => {
-          const cmd = {
-            accept: 'redline.acceptHunk',
-            reject: 'redline.rejectHunk',
-            ask: 'redline.ask',
-            why: 'redline.why',
-            diff: 'redline.fullDiff',
-          }[m.cmd ?? '']
-          if (cmd) void vscode.commands.executeCommand(cmd, uri, h.id)
+          const cmd = (
+            (whole
+              ? { accept: 'redline.acceptFile', reject: 'redline.rejectFile', diff: 'redline.fullDiff' }
+              : {
+                  accept: 'redline.acceptHunk',
+                  reject: 'redline.rejectHunk',
+                  ask: 'redline.ask',
+                  why: 'redline.why',
+                  diff: 'redline.fullDiff',
+                }) as Record<string, string>
+          )[m.cmd ?? '']
+          if (cmd) void vscode.commands.executeCommand(cmd, uri, whole ? undefined : h.id)
         })
         insets.push(inset)
       }
@@ -131,6 +139,14 @@ export class Insets implements vscode.Disposable {
 }
 
 const EXTENSION_ID = 'gitam.redline'
+
+/** Files reviewed as a whole (no lines to show), and what their block says. */
+export const WHOLE_FILE: Record<string, string> = {
+  added: 'New empty file',
+  binary: 'Binary file',
+  tooLarge: 'File too large to show',
+}
+const fileHunk = (): Hunk => ({ id: '__file', kind: 'add', oldStart: 0, oldLines: [], newStart: 0, newLines: [] })
 
 /**
  * Rich mode needs one line in the editor's argv.json ("enable-proposed-api") and a restart. The command

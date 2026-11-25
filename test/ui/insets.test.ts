@@ -14,6 +14,21 @@ describe('rich mode', () => {
     expect(html).toContain('&lt;b&gt;')
     expect(html).not.toContain('<b>')
   })
+  it('a whole-file block (new empty file) has file buttons and says what it is', () => {
+    const h = { id: '__file', kind: 'add' as const, oldStart: 0, oldLines: [], newStart: 0, newLines: [] }
+    const html = insetHtml(h, {
+      label: 'wt',
+      rgb: [1, 2, 3],
+      mac: true,
+      cspSource: '',
+      note: 'New empty file',
+      wholeFile: true,
+    })
+    expect(html).toContain('New empty file')
+    expect(html).toContain('✓ Accept file')
+    expect(html).not.toContain('data-cmd="ask"')
+    expect(insetLines(h)).toBe(1)
+  })
   it('finds the right argv.json', () => {
     expect(argvPath('Cursor', '/h')).toBe('/h/.cursor/argv.json')
     expect(argvPath('Visual Studio Code', '/h')).toBe('/h/.vscode/argv.json')
