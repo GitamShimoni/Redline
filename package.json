@@ -2,7 +2,7 @@
   "name": "redline",
   "displayName": "Redline",
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -378,6 +378,16 @@
         "command": "redline.chooseAvatar",
         "title": "Choose the band picture",
         "category": "Redline"
+      },
+      {
+        "command": "redline.gotoFile",
+        "title": "Go to the next or previous file to review",
+        "category": "Redline"
+      },
+      {
+        "command": "redline.gotoChange",
+        "title": "Go to the next or previous change",
+        "category": "Redline"
       }
     ],
     "menus": {
@@ -471,6 +481,14 @@
         },
         {
           "command": "redline.refreshControls",
+          "when": "false"
+        },
+        {
+          "command": "redline.gotoFile",
+          "when": "false"
+        },
+        {
+          "command": "redline.gotoChange",
           "when": "false"
         }
       ],

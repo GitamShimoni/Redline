@@ -29,6 +29,28 @@ describe('rich mode', () => {
     expect(html).not.toContain('data-cmd="ask"')
     expect(insetLines(h)).toBe(1)
   })
+  it('the block has change and file arrows with counts, and hands the mouse wheel to the editor', () => {
+    const [h] = computeHunks(L('a'), L('b'))
+    const html = insetHtml(h!, {
+      label: 'wt',
+      rgb: [1, 2, 3],
+      mac: true,
+      cspSource: '',
+      nav: { change: [7, 13], file: [2, 2] },
+    })
+    expect(html).toContain('7 / 13')
+    expect(html).toContain('2 / 2')
+    for (const c of ['prevChange', 'nextChange', 'prevFile', 'nextFile']) expect(html).toContain(`data-cmd="${c}"`)
+    expect(html).toContain("cmd: 'wheel'")
+    const single = insetHtml(h!, {
+      label: 'wt',
+      rgb: [1, 2, 3],
+      mac: true,
+      cspSource: '',
+      nav: { change: [1, 1], file: [1, 1] },
+    })
+    expect(single).not.toContain('data-cmd="nextChange"')
+  })
   it('finds the right argv.json', () => {
     expect(argvPath('Cursor', '/h')).toBe('/h/.cursor/argv.json')
     expect(argvPath('Visual Studio Code', '/h')).toBe('/h/.vscode/argv.json')

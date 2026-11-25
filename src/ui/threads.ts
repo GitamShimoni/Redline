@@ -98,7 +98,9 @@ export class Threads implements vscode.Disposable {
   }
 
   private show(uri: vscode.Uri, root: string, saved: SavedThread, expand = false): Live {
-    const range = new vscode.Range(saved.start, 0, saved.end, 0)
+    // The box opens under the range's last line: anchor it on the first line, so a long change
+    // doesn't put it a screen away from the Ask button that opened it
+    const range = new vscode.Range(saved.start, 0, saved.start, 0)
     const thread = this.ctl.createCommentThread(
       uri,
       range,
@@ -122,8 +124,11 @@ export class Threads implements vscode.Disposable {
       sel && !sel.isEmpty ? sel.end.line : hunk ? hunk.newStart + Math.max(0, hunk.newLines.length - 1) : start
     const existing = [...this.live.values()].find((l) => l.saved.file === doc.uri.fsPath && l.saved.start === start)
     if (existing) {
-      existing.thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded
-      return
+      // Setting Expanded on a thread the user folded doesn't always reopen it: draw it again, open
+      this.live.delete(existing.thread)
+      existing.thread.dispose()
+      this.show(doc.uri, root, existing.saved, true)
+      return this.reveal(doc, start)
     }
     const saved: SavedThread = {
       id: Date.now().toString(36),
@@ -134,6 +139,16 @@ export class Threads implements vscode.Disposable {
       fixes: [],
     }
     this.show(doc.uri, root, saved, true)
+    this.reveal(doc, start)
+  }
+
+  /** Scrolls the box into view: it opens under `line`. */
+  private reveal(doc: vscode.TextDocument, line: number): void {
+    const ed = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === doc.uri.toString())
+    ed?.revealRange(
+      new vscode.Range(line, 0, Math.min(line + 10, doc.lineCount - 1), 0),
+      vscode.TextEditorRevealType.InCenterIfOutsideViewport,
+    )
   }
 
   private push(l: Live, who: string, text: string): void {

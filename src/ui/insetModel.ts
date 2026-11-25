@@ -22,6 +22,8 @@ export function insetHtml(
     /** a whole-file block: what it is ("New empty file"), and file-level buttons */
     note?: string
     wholeFile?: boolean
+    /** where this is: [change, of changes] in the file, [file, of files] to review */
+    nav?: { change: [number, number]; file: [number, number] }
   },
 ): string {
   const removed = h.oldLines
@@ -50,6 +52,16 @@ export function insetHtml(
   .ghost { background: transparent; color: var(--vscode-textLink-foreground); padding: 1px 6px; }
   button:hover { filter: brightness(1.15); }
   .key { opacity: .75; font-weight: 400; margin-left: 4px; }
+  .nav { display: inline-flex; align-items: center; gap: 2px; margin: 0 4px; padding: 0 4px; border-radius: 6px;
+         background: var(--vscode-editorWidget-background, #252526); border: 1px solid var(--vscode-editorWidget-border, #454545); line-height: 18px; }
+  .nav:empty { display: none; }
+  .step { background: transparent; color: var(--vscode-foreground); padding: 0 6px; font-size: 13px; line-height: 18px; }
+  .step:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); filter: none; }
+  .count { color: var(--vscode-foreground); font-variant-numeric: tabular-nums; padding: 0 2px; white-space: nowrap; }
+  .count .of { opacity: .7; }
+  @media (max-width: 720px) { .key { display: none; } }
+  @media (max-width: 560px) { .ghost, .risk, .flag, .chip { display: none; } }
+  .sep { width: 1px; align-self: stretch; margin: 3px 4px; background: var(--vscode-editorWidget-border, #454545); }
   .del { background: var(--vscode-diffEditor-removedLineBackground, rgba(230,70,70,.2)); color: var(--vscode-editor-foreground);
          box-shadow: inset 2px 0 0 var(--vscode-editorGutter-deletedBackground, #e05252); }
   .more { color: var(--vscode-descriptionForeground); padding-left: 11px; }
@@ -62,6 +74,20 @@ export function insetHtml(
   ${opts.note ? `<span class="chip">${esc(opts.note)}</span>` : ''}
   <button class="accept" data-cmd="accept">✓ Accept${opts.wholeFile ? ' file' : ''}<span class="key">${k('⌥⌘Y', 'Ctrl+Alt+Y')}</span></button>
   <button class="reject" data-cmd="reject">✕ Reject${opts.wholeFile ? ' file' : ''}<span class="key">${k('⌥⌘N', 'Ctrl+Alt+N')}</span></button>
+  ${
+    opts.nav
+      ? `<span class="nav">` +
+        (opts.nav.change[1] > 1
+          ? `<button class="step" data-cmd="prevChange" title="Previous change">⌃</button><span class="count">${opts.nav.change[0]} / ${opts.nav.change[1]}</span><button class="step" data-cmd="nextChange" title="Next change">⌄</button>`
+          : '') +
+        (opts.nav.change[1] > 1 && opts.nav.file[1] > 1 ? '<span class="sep"></span>' : '') +
+        (opts.nav.file[1] > 1
+          ? `<button class="step" data-cmd="prevFile" title="Previous file to review">‹</button><span class="count">${opts.nav.file[0]} / ${opts.nav.file[1]}</span><button class="step" data-cmd="nextFile" title="Next file to review">›</button>`
+          : '') +
+        `</span>`
+      : ''
+  }
+
   ${opts.wholeFile ? '' : '<button class="ghost" data-cmd="ask">Ask</button>\n  <button class="ghost" data-cmd="why">Why</button>'}
   <button class="ghost" data-cmd="diff">Diff</button>
   ${opts.risk && opts.risk !== 'low' ? `<span class="risk ${esc(opts.risk)}">${opts.risk === 'high' ? '⚠ High risk' : 'Medium risk'}</span>` : ''}
@@ -71,6 +97,15 @@ ${rows}${more ? `<div class="row more">… ${more} more removed lines (Diff show
 <script>
   const vscode = acquireVsCodeApi()
   document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) vscode.postMessage({ cmd: b.dataset.cmd }) })
+  // The block is a frame of its own and swallows the mouse wheel: hand it to the editor, so scrolling never sticks here
+  let dy = 0, queued = false
+  document.addEventListener('wheel', (e) => {
+    e.preventDefault()
+    dy += e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY
+    if (queued) return
+    queued = true
+    requestAnimationFrame(() => { vscode.postMessage({ cmd: 'wheel', dy }); dy = 0; queued = false })
+  }, { passive: false })
 </script></body></html>`
 }
 

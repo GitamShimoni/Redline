@@ -79,7 +79,9 @@ export class Insets implements vscode.Disposable {
     // A new empty file (or a binary / too large one) has no lines to show: one block for the whole file
     const whole = !!rev && !rev.hunks.length && WHOLE_FILE[rev.status] !== undefined
     const hunks = whole ? [fileHunk()] : (rev?.hunks ?? [])
-    const sig = JSON.stringify([rev?.root, rev?.status, hunks.map((h) => h.id + '@' + h.newStart)])
+    const keys = this.store.model.pendingFiles().map((f) => f.fsPath)
+    const fileAt: [number, number] = [keys.indexOf(ed.document.uri.fsPath) + 1, keys.length]
+    const sig = JSON.stringify([rev?.root, rev?.status, fileAt, hunks.map((h) => h.id + '@' + h.newStart)])
     const cur = this.byEditor.get(ed)
     if (cur && cur.sig === sig) return
     for (const i of cur?.insets ?? []) i.dispose()
@@ -108,11 +110,18 @@ export class Insets implements vscode.Disposable {
           cspSource: inset.webview.cspSource,
           risk: riskFor(rev.rel, h.newLines.length, h.oldLines.length, flags),
           flags: [...new Set(flags.map((f) => FLAG_LABEL[f.kind]))],
-          position: hunks.length > 1 ? `${index + 1} of ${hunks.length} in this file` : '',
           tabSize: typeof ed.options.tabSize === 'number' ? ed.options.tabSize : 4,
           ...(whole ? { note: WHOLE_FILE[rev.status], wholeFile: true } : {}),
+          nav: { change: [index + 1, hunks.length], file: fileAt[0] ? fileAt : [1, Math.max(1, fileAt[1])] },
         })
-        inset.webview.onDidReceiveMessage((m: { cmd?: string }) => {
+        inset.webview.onDidReceiveMessage((m: { cmd?: string; dy?: number }) => {
+          if (m.cmd === 'wheel') return this.scroll(ed, m.dy ?? 0)
+          const step = { prevChange: -1, nextChange: 1, prevFile: -1, nextFile: 1 }[m.cmd ?? '']
+          if (step)
+            return void vscode.commands.executeCommand(
+              m.cmd!.endsWith('File') ? 'redline.gotoFile' : 'redline.gotoChange',
+              ...(m.cmd!.endsWith('File') ? [uri, step] : [uri, h.id, step]),
+            )
           const cmd = (
             (whole
               ? { accept: 'redline.acceptFile', reject: 'redline.rejectFile', diff: 'redline.fullDiff' }
@@ -130,6 +139,26 @@ export class Insets implements vscode.Disposable {
       }
     }
     this.byEditor.set(ed, { sig, insets })
+  }
+
+  /** Scrolls an editor by a wheel's pixels (from a block, which can't pass the wheel on itself). */
+  private wheelRest = 0
+  private scroll(ed: vscode.TextEditor, dy: number): void {
+    const conf = vscode.workspace.getConfiguration('editor', ed.document.uri)
+    const size = conf.get<number>('fontSize', 14)
+    const lh = conf.get<number>('lineHeight', 0)
+    const line = lh > 8 ? lh : lh > 0 ? lh * size : Math.round(size * 1.5)
+    this.wheelRest += dy / line
+    const n = Math.trunc(this.wheelRest)
+    if (!n) return
+    this.wheelRest -= n
+    if (vscode.window.activeTextEditor === ed)
+      void vscode.commands.executeCommand('editorScroll', { to: n > 0 ? 'down' : 'up', by: 'line', value: Math.abs(n) })
+    else {
+      // editorScroll moves the focused editor only; this one isn't focused
+      const top = Math.max(0, Math.min(ed.document.lineCount - 1, (ed.visibleRanges[0]?.start.line ?? 0) + n))
+      ed.revealRange(new vscode.Range(top, 0, top, 0), vscode.TextEditorRevealType.AtTop)
+    }
   }
 
   dispose(): void {

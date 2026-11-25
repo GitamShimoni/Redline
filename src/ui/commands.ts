@@ -134,10 +134,10 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     for (const r of model.roots().filter((x) => model.isActive(x))) await store.refreshRepo(r)
   }
 
-  const goFile = async (dir: 1 | -1) => {
+  const goFile = async (dir: 1 | -1, fromKey?: string) => {
     await fresh()
     // Try each file at most once: one that can't be opened is skipped, never retried in a loop
-    let from = vscode.window.activeTextEditor?.document.uri.toString()
+    let from = fromKey ?? vscode.window.activeTextEditor?.document.uri.toString()
     for (let tries = pendingKeys().length; tries > 0; tries--) {
       const key = nextFile(pendingKeys(), from, dir)
       if (!key) break
@@ -526,6 +526,19 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   reg('redline.acceptFile', (u) => withAdvance(toUri(u), () => doAcceptFile(u)))
   reg('redline.rejectFile', (u) => withAdvance(toUri(u), () => doRejectFile(u)))
   reg('redline.nextFile', () => goFile(1))
+  // From a change's block: the editor may not be focused (the click was in the block), so the file is passed
+  reg('redline.gotoFile', (u, dir) => goFile(dir === -1 ? -1 : 1, toUri(u)?.toString()))
+  reg('redline.gotoChange', async (u, id, dir) => {
+    const uri = toUri(u)
+    if (!uri) return
+    const rev = store.review(uri)
+    const hunks = rev?.hunks ?? []
+    const i = hunks.findIndex((h) => h.id === id)
+    const j = i + (dir === -1 ? -1 : 1)
+    if (i < 0 || j < 0 || j >= hunks.length) return goFile(dir === -1 ? -1 : 1, uri.toString())
+    const ed = await vscode.window.showTextDocument(uri, { preview: false })
+    reveal(ed, anchorLine(hunks[j]!, ed.document.lineCount))
+  })
   reg('redline.prevFile', () => goFile(-1))
   reg('redline.acceptAll', acceptAll)
   reg('redline.rejectAll', rejectAll)
