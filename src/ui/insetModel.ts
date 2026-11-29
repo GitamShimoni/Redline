@@ -34,6 +34,8 @@ export function insetHtml(
     position?: string
     /** the editor's tab size, so removed lines with tabs line up with the code */
     tabSize?: number
+    /** pixels at the right edge hidden under the minimap and scrollbar (see hiddenRight) */
+    reserveRight?: number
     /** a whole-file block: what it is ("New empty file"), and file-level buttons */
     note?: string
     wholeFile?: boolean
@@ -63,7 +65,8 @@ export function insetHtml(
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
   /* Cursor-style: quiet chrome, one filled action, shortcuts shown in place. Theme colors only, so every theme fits.
-     Actions come first, at a fixed spot: the block is as wide as the editor including the minimap, so its right edge can be hidden. */
+     Actions sit on the right, Cursor's order. The block is as wide as the editor including the minimap, so the right
+     edge keeps clear of it (reserveRight); the worktree name on the left shrinks first when space runs out. */
   :root {
     --fg: var(--vscode-foreground);
     --muted: var(--vscode-descriptionForeground);
@@ -78,9 +81,11 @@ export function insetHtml(
          font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size);
          font-weight: var(--vscode-editor-font-weight); tab-size: ${opts.tabSize ?? 4}; -moz-tab-size: ${opts.tabSize ?? 4}; }
   .row { height: var(--row); line-height: var(--row); white-space: pre; overflow: hidden; }
-  .bar { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; white-space: nowrap;
+  .bar { display: flex; align-items: center; gap: 4px; padding: 0 ${(opts.reserveRight ?? 0) + 6}px 0 6px; white-space: nowrap;
          font-family: var(--vscode-font-family); font-size: 11px; color: var(--muted); }
-  .who { margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .bar > * { flex: none; }
+  .spacer { flex: 1 1 0; }
+  .who { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: ${color}; flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, ${color} 25%, transparent); }
   .who .name { font-weight: 500; color: var(--fg); opacity: .85; }
   button { font: inherit; color: inherit; border: 1px solid transparent; background: transparent; cursor: pointer;
@@ -116,15 +121,16 @@ export function insetHtml(
   @media (max-width: 560px) { .text, .who .name, .position { display: none; } }
 </style></head><body>
 <div class="row bar">
-  <button class="accept" data-cmd="accept" title="Keep this change">Accept${what}<kbd>${k('⌥⌘Y', 'Ctrl+Alt+Y')}</kbd></button>
-  <button class="reject" data-cmd="reject" title="Put the old lines back (Cmd+Z undoes it)">Reject${what}<kbd>${k('⌥⌘N', 'Ctrl+Alt+N')}</kbd></button>
+  <span class="who" title="${esc(plainLabel(opts.label))}"><span class="dot"></span><span class="name">${esc(plainLabel(opts.label))}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
+  ${opts.risk && opts.risk !== 'low' ? `<span class="tag ${esc(opts.risk)}">${opts.risk === 'high' ? 'High risk' : 'Medium risk'}</span>` : ''}
+  ${(opts.flags ?? []).map((f) => `<span class="tag flag">${esc(f)}</span>`).join('')}
+  <span class="spacer"></span>
   ${changeNav ? stepper('prevChange', 'nextChange', opts.nav!.change, 'change', [ICON.up, ICON.down]) : ''}
   ${fileNav ? stepper('prevFile', 'nextFile', opts.nav!.file, 'file to review', [ICON.left, ICON.right]) : ''}
   ${opts.wholeFile ? '' : '<button class="text" data-cmd="ask" title="Ask Claude about this change">Ask</button><button class="text" data-cmd="why" title="Why Claude made this change">Why</button>'}
   <button class="text" data-cmd="diff" title="Open the full diff of this file">Diff</button>
-  <span class="who" title="${esc(plainLabel(opts.label))}"><span class="dot"></span><span class="name">${esc(plainLabel(opts.label))}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
-  ${opts.risk && opts.risk !== 'low' ? `<span class="tag ${esc(opts.risk)}">${opts.risk === 'high' ? 'High risk' : 'Medium risk'}</span>` : ''}
-  ${(opts.flags ?? []).map((f) => `<span class="tag flag">${esc(f)}</span>`).join('')}
+  <button class="reject" data-cmd="reject" title="Put the old lines back (Cmd+Z undoes it)">Reject${what}<kbd>${k('⌥⌘N', 'Ctrl+Alt+N')}</kbd></button>
+  <button class="accept" data-cmd="accept" title="Keep this change">Accept${what}<kbd>${k('⌥⌘Y', 'Ctrl+Alt+Y')}</kbd></button>
 </div>
 ${rows}${more ? `<div class="row more">… ${more} more removed lines (Diff shows all)</div>` : ''}
 ${insetScript(nonce)}</body></html>`
@@ -201,6 +207,29 @@ export function bannerHtml(reviews: WaitingReview[], opts: { cspSource: string; 
   ${opts.paused ? `<button class="paused" data-cmd="choose" title="Choose which reviews to go through">${plural(opts.paused, 'paused review')}</button>` : ''}
 </div>
 ${insetScript(nonce)}</body></html>`
+}
+
+/** The editor settings that decide how much of a block's right edge the minimap and scrollbar cover. */
+export interface EdgeSettings {
+  minimap: boolean
+  side: string
+  maxColumn: number
+  scale: number
+  renderCharacters: boolean
+  size: string
+  scrollbar: number
+}
+
+/**
+ * Pixels at a block's right edge that the minimap and the vertical scrollbar cover (an inset spans the editor's full
+ * width). Errs wide: a few spare pixels only move the buttons left; too few would hide them. Pure.
+ */
+export function hiddenRight(e: EdgeSettings): number {
+  const bar = e.scrollbar + 4
+  if (!e.minimap || e.side !== 'right') return bar
+  // ~1px per column at scale 1 (2px wide when 'fill' / 'fit' scale it up), plus the minimap's own margin
+  const perColumn = (e.renderCharacters ? 1 : 0.5) * e.scale * (e.size === 'proportional' ? 1 : 2)
+  return bar + Math.ceil(e.maxColumn * perColumn) + 12
 }
 
 /** Height of a change's block, in editor lines: the button bar plus the removed lines. */

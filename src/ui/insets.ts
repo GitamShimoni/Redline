@@ -6,7 +6,15 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { FLAG_LABEL, flagsFor, riskFor } from '../core/flags'
 import { stripEol } from '../core/text'
-import { argvPath, bannerHtml, insetHtml, insetLines, withProposedApi, type WaitingReview } from './insetModel'
+import {
+  argvPath,
+  bannerHtml,
+  hiddenRight,
+  insetHtml,
+  insetLines,
+  withProposedApi,
+  type WaitingReview,
+} from './insetModel'
 import { waitingByRoot } from './plan'
 import { config, enabled, type ReviewStore } from './store'
 
@@ -58,6 +66,20 @@ export function insetsAvailable(): boolean {
   }
 }
 
+/** How much of a block's right edge this editor's minimap and scrollbar cover. */
+function edgeOf(ed: vscode.TextEditor): number {
+  const c = vscode.workspace.getConfiguration('editor', ed.document.uri)
+  return hiddenRight({
+    minimap: c.get<boolean>('minimap.enabled', true),
+    side: c.get<string>('minimap.side', 'right'),
+    maxColumn: c.get<number>('minimap.maxColumn', 120),
+    scale: c.get<number>('minimap.scale', 1),
+    renderCharacters: c.get<boolean>('minimap.renderCharacters', true),
+    size: c.get<string>('minimap.size', 'proportional'),
+    scrollbar: c.get<number>('scrollbar.verticalScrollbarSize', 14),
+  })
+}
+
 export function richMode(): boolean {
   const style = config().get<string>('style', 'auto')
   return style !== 'classic' && insetsAvailable()
@@ -79,7 +101,13 @@ export class Insets implements vscode.Disposable {
     this.subs = [
       store.onDidChange(() => this.drawAll()),
       vscode.window.onDidChangeVisibleTextEditors(() => this.drawAll()),
-      vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('redline') && this.drawAll()),
+      vscode.workspace.onDidChangeConfiguration(
+        (e) =>
+          (e.affectsConfiguration('redline') ||
+            e.affectsConfiguration('editor.minimap') ||
+            e.affectsConfiguration('editor.scrollbar')) &&
+          this.drawAll(),
+      ),
     ]
     this.drawAll()
   }
@@ -113,6 +141,7 @@ export class Insets implements vscode.Disposable {
     const label = root ? this.store.labelOf(root) : ''
     const color = root ? this.store.colorOf(root) : ''
     const tabSize = typeof ed.options.tabSize === 'number' ? ed.options.tabSize : 4
+    const reserveRight = edgeOf(ed)
     // Nothing to review in this file while reviews wait elsewhere: a banner above the first line to go on.
     // Not on a pending file (a conflict, or one whose review hasn't loaded yet): that one is reviewed itself
     const pendingHere = this.store.model.pendingFiles().some((f) => f.fsPath === ed.document.uri.fsPath)
@@ -125,6 +154,7 @@ export class Insets implements vscode.Disposable {
       label,
       color,
       tabSize,
+      reserveRight,
       del ? 'deleted' : rev?.status,
       fileAt,
       hunks.map((h) => h.id + '@' + h.newStart),
@@ -172,6 +202,7 @@ export class Insets implements vscode.Disposable {
           risk: riskFor(rel, h.newLines.length, h.oldLines.length, flags),
           flags: [...new Set(flags.map((f) => FLAG_LABEL[f.kind]))],
           tabSize,
+          reserveRight,
           ...(whole ? { note, wholeFile: true } : {}),
           nav: { change: [index + 1, hunks.length], file: fileAt[0] ? fileAt : [1, Math.max(1, fileAt[1])] },
         })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
-import { argvPath, bannerHtml, insetHtml, insetLines, withProposedApi } from '../../src/ui/insetModel'
+import { argvPath, bannerHtml, hiddenRight, insetHtml, insetLines, withProposedApi } from '../../src/ui/insetModel'
 
 const L = (...xs: string[]) => xs.map((x) => x + '\n').join('')
 
@@ -50,6 +50,25 @@ describe('rich mode', () => {
       nav: { change: [1, 1], file: [1, 1] },
     })
     expect(single).not.toContain('data-cmd="nextChange"')
+  })
+  it('keeps the right edge clear of the minimap and scrollbar', () => {
+    const base = {
+      minimap: true,
+      side: 'right',
+      maxColumn: 120,
+      scale: 1,
+      renderCharacters: true,
+      size: 'proportional',
+      scrollbar: 14,
+    }
+    expect(hiddenRight(base)).toBe(150)
+    expect(hiddenRight({ ...base, minimap: false })).toBe(18)
+    expect(hiddenRight({ ...base, side: 'left' })).toBe(18)
+    expect(hiddenRight({ ...base, scale: 2 })).toBeGreaterThan(hiddenRight(base))
+    const [h] = computeHunks(L('a'), L('b'))
+    expect(insetHtml(h!, { label: 'wt', rgb: [1, 2, 3], mac: true, cspSource: '', reserveRight: 150 })).toContain(
+      'padding: 0 156px 0 6px',
+    )
   })
   it('finds the right argv.json', () => {
     expect(argvPath('Cursor', '/h')).toBe('/h/.cursor/argv.json')
