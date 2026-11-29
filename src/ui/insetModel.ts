@@ -62,7 +62,8 @@ export function insetHtml(
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
-  /* Cursor-style: quiet chrome, one filled action, shortcuts shown in place. Theme colors only, so every theme fits. */
+  /* Cursor-style: quiet chrome, one filled action, shortcuts shown in place. Theme colors only, so every theme fits.
+     Actions come first, at a fixed spot: the block is as wide as the editor including the minimap, so its right edge can be hidden. */
   :root {
     --fg: var(--vscode-foreground);
     --muted: var(--vscode-descriptionForeground);
@@ -78,10 +79,9 @@ export function insetHtml(
   .row { height: var(--row); line-height: var(--row); white-space: pre; overflow: hidden; }
   .bar { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; white-space: nowrap;
          font-family: var(--vscode-font-family); font-size: 11px; color: var(--muted); }
-  .who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .who { margin-left: 6px; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: ${color}; flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, ${color} 25%, transparent); }
   .who .name { font-weight: 500; color: var(--fg); opacity: .85; }
-  .spacer { flex: 1; }
   button { font: inherit; color: inherit; border: 1px solid transparent; background: transparent; cursor: pointer;
            height: min(20px, calc(var(--row) - 2px)); padding: 0 7px; border-radius: 5px;
            display: inline-flex; align-items: center; gap: 5px; transition: background .12s, border-color .12s, color .12s; }
@@ -113,16 +113,15 @@ export function insetHtml(
   @media (max-width: 560px) { .text, .who .name, .position { display: none; } }
 </style></head><body>
 <div class="row bar">
-  <span class="who" title="${esc(plainLabel(opts.label))}"><span class="dot"></span><span class="name">${esc(plainLabel(opts.label))}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
-  ${opts.risk && opts.risk !== 'low' ? `<span class="tag ${esc(opts.risk)}">${opts.risk === 'high' ? 'High risk' : 'Medium risk'}</span>` : ''}
-  ${(opts.flags ?? []).map((f) => `<span class="tag flag">${esc(f)}</span>`).join('')}
-  <span class="spacer"></span>
+  <button class="accept" data-cmd="accept" title="Keep this change">Accept${what}<kbd>${k('⌥⌘Y', 'Ctrl+Alt+Y')}</kbd></button>
+  <button class="reject" data-cmd="reject" title="Put the old lines back (Cmd+Z undoes it)">Reject${what}<kbd>${k('⌥⌘N', 'Ctrl+Alt+N')}</kbd></button>
   ${changeNav ? stepper('prevChange', 'nextChange', opts.nav!.change, 'change', [ICON.up, ICON.down]) : ''}
   ${fileNav ? stepper('prevFile', 'nextFile', opts.nav!.file, 'file to review', [ICON.left, ICON.right]) : ''}
   ${opts.wholeFile ? '' : '<button class="text" data-cmd="ask" title="Ask Claude about this change">Ask</button><button class="text" data-cmd="why" title="Why Claude made this change">Why</button>'}
   <button class="text" data-cmd="diff" title="Open the full diff of this file">Diff</button>
-  <button class="reject" data-cmd="reject" title="Put the old lines back (Cmd+Z undoes it)">Reject${what}<kbd>${k('⌥⌘N', 'Ctrl+Alt+N')}</kbd></button>
-  <button class="accept" data-cmd="accept" title="Keep this change">Accept${what}<kbd>${k('⌥⌘Y', 'Ctrl+Alt+Y')}</kbd></button>
+  <span class="who" title="${esc(plainLabel(opts.label))}"><span class="dot"></span><span class="name">${esc(plainLabel(opts.label))}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
+  ${opts.risk && opts.risk !== 'low' ? `<span class="tag ${esc(opts.risk)}">${opts.risk === 'high' ? 'High risk' : 'Medium risk'}</span>` : ''}
+  ${(opts.flags ?? []).map((f) => `<span class="tag flag">${esc(f)}</span>`).join('')}
 </div>
 ${rows}${more ? `<div class="row more">… ${more} more removed lines (Diff shows all)</div>` : ''}
 ${insetScript(nonce)}</body></html>`
@@ -186,7 +185,6 @@ export function bannerHtml(reviews: WaitingReview[], opts: { cspSource: string; 
   button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18)); }
   button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
   .pause { padding: 0 6px; opacity: .7; border-left: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, rgba(128,128,128,.35))); }
-  .spacer { flex: 1; }
   .go { height: 20px; border-radius: 5px; font-weight: 500; background: var(--vscode-button-background, #0e639c);
         color: var(--vscode-button-foreground, #fff); }
   .go:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
@@ -196,9 +194,8 @@ export function bannerHtml(reviews: WaitingReview[], opts: { cspSource: string; 
 <div class="bar">
   <span class="title">Reviews waiting</span>
   ${chips}
-  <span class="spacer"></span>
-  ${opts.paused ? `<button class="paused" data-cmd="choose" title="Choose which reviews to go through">${plural(opts.paused, 'paused review')}</button>` : ''}
   <button class="go" data-cmd="continue">Continue review ›</button>
+  ${opts.paused ? `<button class="paused" data-cmd="choose" title="Choose which reviews to go through">${plural(opts.paused, 'paused review')}</button>` : ''}
 </div>
 ${insetScript(nonce)}</body></html>`
 }
