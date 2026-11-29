@@ -119,3 +119,37 @@ describe('file navigation', () => {
     expect(fileLabel(['a'], undefined)).toBe('1 file to review')
   })
 })
+
+describe('paused reviews', () => {
+  const files = [
+    { root: '/a', rel: 'x' },
+    { root: '/b', rel: 'y' },
+    { root: '/a', rel: 'z' },
+    { root: '/c', rel: 'w' },
+  ]
+  it('skips paused worktrees, except the one you are in', async () => {
+    const { reviewable } = await import('../../src/ui/plan')
+    expect(reviewable(files, new Set(['/a'])).map((f) => f.rel)).toEqual(['y', 'w'])
+    expect(reviewable(files, new Set(['/a']), '/a').map((f) => f.rel)).toEqual(['x', 'y', 'z', 'w'])
+    expect(reviewable(files, new Set()).length).toBe(4)
+  })
+  it('counts files waiting per worktree, and paused worktrees', async () => {
+    const { waitingByRoot } = await import('../../src/ui/plan')
+    expect(waitingByRoot(files, new Set(['/b', '/gone']))).toEqual({
+      roots: [
+        ['/a', 2],
+        ['/c', 1],
+      ],
+      paused: 1,
+    })
+  })
+  it('reads and changes the paused list', async () => {
+    const { parsePaused, withPaused } = await import('../../src/ui/plan')
+    expect(parsePaused(null)).toEqual([])
+    expect(parsePaused('{')).toEqual([])
+    expect(parsePaused('{"a":1}')).toEqual([])
+    expect(parsePaused('["/a", 3, "/a", "/b"]')).toEqual(['/a', '/b'])
+    expect(withPaused(['/a'], ['/b', '/a'], true)).toEqual(['/a', '/b'])
+    expect(withPaused(['/a', '/b'], ['/a', '/x'], false)).toEqual(['/b'])
+  })
+})

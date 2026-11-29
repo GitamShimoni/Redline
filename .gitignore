@@ -2,3 +2,7 @@ node_modules
 dist
 *.vsix
 .vscode-test
+.DS_Store
+*.log
+*.redline-backup
+*.inline-review-backup

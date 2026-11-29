@@ -43,6 +43,11 @@ Worktrees and agents never hand out a build of their own. When work is done and 
 - Hunk ids are content + neighbouring lines + ordinal, never line numbers. Actions re-resolve the id inside the repo queue; a missing id is a no-op ("Change moved").
 - A repo is active iff `$(git rev-parse --git-path inline-review/active)` exists or its baselines.json has entries. Binary and too-large files are file-level only.
 
+## Releasing
+
+- Bump `version` in `package.json` for every editor change, and in `claude-plugin/.claude-plugin/plugin.json` for every change under `claude-plugin/`: Claude Code caches the plugin by version, so an unbumped change never reaches anyone.
+- Teammates install and update with `npm run setup` (`scripts/install.mjs`): it rebuilds, installs into every VS Code / Cursor found, turns on rich mode, installs the plugin, and writes the clone's path to `~/.claude/inline-review/source` (the Controls panel's updates folder).
+
 ## Conventions
 
 TypeScript strict, Prettier (no semicolons, single quotes, width 120). New behavior gets a test at the lowest layer that can hold it (core > git > actions/model > plan). The VS Code layer has no automated tests; keep it thin.

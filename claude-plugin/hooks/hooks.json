@@ -1,4 +1,4 @@
 {
-  "description": "Inline Review: review-awaits indicator",
+  "description": "Redline: inline review for Claude Code",
   "modules": ["./register.js"]
 }

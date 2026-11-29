@@ -12,6 +12,7 @@ import type { ReviewStore } from './store'
 interface SavedComment {
   who: string
   text: string
+  trusted?: boolean
 }
 interface SavedThread {
   id: string
@@ -19,7 +20,7 @@ interface SavedThread {
   start: number
   end: number
   comments: SavedComment[]
-  fixes: Array<{ id: string; ts: number; state: 'queued' | 'sent' | 'done' | 'no-session' }>
+  fixes: Array<{ id: string; ts: number; sessionId?: string; state: 'queued' | 'sent' | 'done' | 'no-session' }>
 }
 
 class Note implements vscode.Comment {
@@ -29,11 +30,13 @@ class Note implements vscode.Comment {
   constructor(
     who: string,
     text: string,
+    trusted = false,
     readonly label?: string,
   ) {
     this.author = { name: who }
     this.body = new vscode.MarkdownString(text, true)
-    this.body.isTrusted = { enabledCommands: ['redline.startSession'] }
+    // Only trust Redline's own generated action links, never untrusted model or user text
+    if (trusted) this.body.isTrusted = { enabledCommands: ['redline.startSession'] }
   }
 }
 
@@ -52,6 +55,7 @@ export class Threads implements vscode.Disposable {
   private ctl = vscode.comments.createCommentController('redline', 'Redline')
   private live = new Map<vscode.CommentThread, Live>()
   private loaded = new Set<string>()
+  private updatingFixes = false
   private subs: vscode.Disposable[] = []
 
   constructor(private store: ReviewStore) {
@@ -60,10 +64,10 @@ export class Threads implements vscode.Disposable {
       placeHolder: 'Ask (why…?) or Fix (rename…, handle…)',
     }
     this.subs.push(
-      store.onDidChangeShared(() => void this.updateFixes()),
-      vscode.workspace.onDidOpenTextDocument((d) => void this.restore(d)),
+      store.onDidChangeShared(() => void this.updateFixes().catch(() => undefined)),
+      vscode.workspace.onDidOpenTextDocument((d) => void this.restore(d).catch(() => undefined)),
     )
-    for (const d of vscode.workspace.textDocuments) void this.restore(d)
+    for (const d of vscode.workspace.textDocuments) void this.restore(d).catch(() => undefined)
   }
 
   private async irDir(root: string): Promise<string | undefined> {
@@ -104,7 +108,7 @@ export class Threads implements vscode.Disposable {
     const thread = this.ctl.createCommentThread(
       uri,
       range,
-      saved.comments.map((c) => new Note(c.who, c.text)),
+      saved.comments.map((c) => new Note(c.who, c.text, !!c.trusted)),
     )
     thread.label = `${this.store.labelOf(root)} · lines ${saved.start + 1}–${saved.end + 1}`
     thread.canReply = true
@@ -151,14 +155,17 @@ export class Threads implements vscode.Disposable {
     )
   }
 
-  private push(l: Live, who: string, text: string): void {
-    l.saved.comments.push({ who, text })
-    l.thread.comments = [...l.thread.comments, new Note(who, text)]
+  private push(l: Live, who: string, text: string, trusted = false): number {
+    const idx = l.saved.comments.push({ who, text, ...(trusted ? { trusted: true } : {}) }) - 1
+    l.thread.comments = [...l.thread.comments, new Note(who, text, trusted)]
+    return idx
   }
 
-  private replaceLast(l: Live, who: string, text: string): void {
-    l.saved.comments[l.saved.comments.length - 1] = { who, text }
-    l.thread.comments = [...l.thread.comments.slice(0, -1), new Note(who, text)]
+  private replaceAt(l: Live, idx: number, who: string, text: string): void {
+    l.saved.comments[idx] = { who, text }
+    const next = [...l.thread.comments]
+    next[idx] = new Note(who, text)
+    l.thread.comments = next
   }
 
   private context(l: Live, doc: vscode.TextDocument) {
@@ -180,27 +187,37 @@ export class Threads implements vscode.Disposable {
     const c = this.context(l, doc)
     const history = l.saved.comments.map((x) => ({ who: x.who, text: x.text }))
     this.push(l, 'You', reply.text)
-    this.push(l, 'Claude', '_thinking…_')
-    let why: { prompt?: string; reasoning?: string } | null = null
-    const git = this.store.model.git(l.root)
-    if (git && c.hunk) why = matchWhy(await readWhy(await git.irDir()), doc.uri.fsPath, c.hunk.newLines.map(stripEol))
-    // Ask the session that wrote this change (it knows why); otherwise the newest one in the worktree
-    const writer = (why as { sessionId?: string } | null)?.sessionId
-    const session =
-      (writer && this.store.sessions.find((b) => b.sessionId === writer)) || this.store.lastSession(l.root)
-    const prompt = buildAskPrompt({
-      worktree: l.root,
-      file: c.rel,
-      lines: c.lines,
-      diff: c.diff,
-      why,
-      history,
-      question: reply.text,
-    })
-    const r = await ask(prompt, { sessionId: session?.sessionId, sessionCwd: session?.cwd, worktree: l.root })
-    this.replaceLast(l, r.from === 'session' ? 'Claude (from the session)' : 'Haiku (code only)', r.text)
-    if (git) await bumpStat(await git.irDir(), 'asked')
-    await this.save(l.root)
+    const pendingIdx = this.push(l, 'Claude', '_thinking…_')
+    try {
+      let why: { prompt?: string; reasoning?: string } | null = null
+      const git = this.store.model.git(l.root)
+      if (git && c.hunk) why = matchWhy(await readWhy(await git.irDir()), doc.uri.fsPath, c.hunk.newLines.map(stripEol))
+      // Ask the session that wrote this change (it knows why); otherwise the newest one in the worktree
+      const writer = (why as { sessionId?: string } | null)?.sessionId
+      const session =
+        (writer && this.store.sessions.find((b) => b.sessionId === writer)) || this.store.lastSession(l.root)
+      const prompt = buildAskPrompt({
+        worktree: l.root,
+        file: c.rel,
+        lines: c.lines,
+        diff: c.diff,
+        why,
+        history,
+        question: reply.text,
+      })
+      const r = await ask(prompt, { sessionId: session?.sessionId, sessionCwd: session?.cwd, worktree: l.root })
+      this.replaceAt(l, pendingIdx, r.from === 'session' ? 'Claude (from the session)' : 'Haiku (code only)', r.text)
+      if (git) await bumpStat(await git.irDir(), 'asked')
+      await this.save(l.root)
+    } catch (err) {
+      this.replaceAt(
+        l,
+        pendingIdx,
+        'Redline',
+        'Could not ask Claude: ' + (err instanceof Error ? err.message : String(err)),
+      )
+      await this.save(l.root).catch(() => undefined)
+    }
   }
 
   async fix(reply: vscode.CommentReply): Promise<void> {
@@ -217,7 +234,7 @@ export class Threads implements vscode.Disposable {
     const live = this.store.liveBeat(writer) ?? this.store.liveSession(l.root)
     if (!live) {
       l.saved.fixes.push({ id: '', ts: Date.now(), state: 'no-session' })
-      this.push(l, 'Redline', this.noSessionText(l.root))
+      this.push(l, 'Redline', this.noSessionText(l.root), true)
       await this.save(l.root)
       return
     }
@@ -229,7 +246,7 @@ export class Threads implements vscode.Disposable {
       threadId: l.saved.id,
       sessionId: live.sessionId,
     })
-    l.saved.fixes.push({ id: msg.id, ts: msg.ts, state: 'queued' })
+    l.saved.fixes.push({ id: msg.id, ts: msg.ts, sessionId: live.sessionId, state: 'queued' })
     this.push(
       l,
       'Redline',
@@ -246,32 +263,40 @@ export class Threads implements vscode.Disposable {
 
   /** Moves fix statuses along: queued → sent (the mod delivered it) → done (the session went idle after). */
   private async updateFixes(): Promise<void> {
-    const byRoot = new Map<string, Live[]>()
-    for (const l of this.live.values())
-      if (l.saved.fixes.some((f) => f.state === 'queued' || f.state === 'sent'))
-        byRoot.set(l.root, [...(byRoot.get(l.root) ?? []), l])
-    for (const [root, lives] of byRoot) {
-      const git = this.store.model.git(root)
-      if (!git) continue
-      const outbox = await readOutbox(await git.irDir())
-      const beat = this.store.lastSession(root)
-      let changed = false
-      for (const l of lives) {
-        for (const f of l.saved.fixes) {
-          const sent = outbox.find((o) => o.id === f.id)
-          if (f.state === 'queued' && sent) {
-            f.state = 'sent'
-            f.ts = sent.ts
-            this.push(l, 'Redline', `➜ sent to ${this.store.labelOf(root)}: Claude is working on it`)
-            changed = true
-          } else if (f.state === 'sent' && beat && beat.state === 'idle' && beat.ts > f.ts + 1000) {
-            f.state = 'done'
-            this.push(l, 'Redline', '✓ done: review the new change below')
-            changed = true
+    if (this.updatingFixes) return
+    this.updatingFixes = true
+    try {
+      const byRoot = new Map<string, Live[]>()
+      for (const l of this.live.values())
+        if (l.saved.fixes.some((f) => f.state === 'queued' || f.state === 'sent'))
+          byRoot.set(l.root, [...(byRoot.get(l.root) ?? []), l])
+      for (const [root, lives] of byRoot) {
+        const git = this.store.model.git(root)
+        if (!git) continue
+        const outbox = await readOutbox(await git.irDir())
+        let changed = false
+        for (const l of lives) {
+          for (const f of l.saved.fixes) {
+            const sent = outbox.find((o) => o.id === f.id)
+            const beat =
+              (f.sessionId && this.store.sessions.find((b) => b.sessionId === f.sessionId)) ||
+              this.store.lastSession(root)
+            if (f.state === 'queued' && sent) {
+              f.state = 'sent'
+              f.ts = sent.ts
+              this.push(l, 'Redline', `➜ sent to ${this.store.labelOf(root)}: Claude is working on it`)
+              changed = true
+            } else if (f.state === 'sent' && beat && beat.state === 'idle' && beat.ts > f.ts + 1000) {
+              f.state = 'done'
+              this.push(l, 'Redline', '✓ done: review the new change below')
+              changed = true
+            }
           }
         }
+        if (changed) await this.save(root)
       }
-      if (changed) await this.save(root)
+    } finally {
+      this.updatingFixes = false
     }
   }
 

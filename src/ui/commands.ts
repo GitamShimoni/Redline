@@ -6,7 +6,7 @@ import { SerialQueue } from '../review/queue'
 import type { Doc, Outcome } from '../review/types'
 import { IndexContent } from './editorUi'
 import { anchorLine, nextFile, nextTarget, type NavFile } from './plan'
-import { config, type ReviewStore } from './store'
+import { config, enabled, type ReviewStore } from './store'
 import { stripEol } from '../core/text'
 import { upsertWorktree } from '../../claude-plugin/hooks/lib/registry.js'
 import { appendInbox, bumpStat, updateRegistry, type StatKey } from '../review/files'
@@ -98,7 +98,14 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   const openDocFor = (uri: vscode.Uri) =>
     vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString())
 
-  const pendingKeys = () => model.pendingFiles().map((f) => vscode.Uri.file(f.fsPath).toString())
+  /** The worktree a file (a uri string; default: the active editor's) belongs to. */
+  const rootOf = (key?: string) => {
+    const at = key ?? vscode.window.activeTextEditor?.document.uri.toString()
+    return at ? model.locate(vscode.Uri.parse(at).fsPath)?.root : undefined
+  }
+
+  /** Files to step through, in order: paused worktrees are left out, except the one `at` is in. */
+  const pendingKeys = (at?: string) => store.reviewFiles(rootOf(at)).map((f) => vscode.Uri.file(f.fsPath).toString())
 
   const reveal = (ed: vscode.TextEditor, line: number) => {
     const pos = new vscode.Position(line, 0)
@@ -138,14 +145,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   const goFile = async (dir: 1 | -1, fromKey?: string) => {
     await fresh()
     // Try each file at most once: one that can't be opened is skipped, never retried in a loop
-    let from = fromKey ?? vscode.window.activeTextEditor?.document.uri.toString()
-    for (let tries = pendingKeys().length; tries > 0; tries--) {
-      const key = nextFile(pendingKeys(), from, dir)
+    const start = fromKey ?? vscode.window.activeTextEditor?.document.uri.toString()
+    let from = start
+    for (let tries = pendingKeys(start).length; tries > 0; tries--) {
+      const key = nextFile(pendingKeys(start), from, dir)
       if (!key) break
       if (await openAtFirstChange(key)) return
       from = key
     }
-    if (!pendingKeys().length) vscode.window.setStatusBarMessage('$(check) Nothing left to review', 3000)
+    if (!pendingKeys(start).length) vscode.window.setStatusBarMessage('$(check) Nothing left to review', 3000)
   }
 
   /**
@@ -164,19 +172,30 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       return reveal(ed, anchorLine(next, ed.document.lineCount))
     }
     if (!config().get<boolean>('autoAdvance', true)) return
-    const left = new Set(pendingKeys())
-    if (!left.size) return void vscode.window.setStatusBarMessage('$(check) All changes reviewed', 3000)
+    const left = new Set(pendingKeys(key))
+    if (!left.size) {
+      const paused = enabled() ? new Set(model.pendingFiles().map((f) => f.root)).size : 0
+      return void vscode.window.setStatusBarMessage(
+        '$(check) All changes reviewed' +
+          (paused ? ` · ${paused} paused review${paused === 1 ? '' : 's'} waiting` : ''),
+        3000,
+      )
+    }
     const i = keysBefore.indexOf(key)
     const order = i >= 0 ? [...keysBefore.slice(i + 1), ...keysBefore.slice(0, i)] : keysBefore
-    for (const k of [...order.filter((x) => left.has(x)), ...left]) if (await openAtFirstChange(k)) return
+    // This worktree's files first (a worktree under .claude/worktrees sorts in among its repo's files), then the rest
+    const here = rootOf(key)
+    const same = (k: string) => rootOf(k) === here
+    const next = [...order.filter((x) => left.has(x)), ...left]
+    for (const k of [...next.filter(same), ...next.filter((k) => !same(k))]) if (await openAtFirstChange(k)) return
   }
 
   /** Runs a file action from the editor, then moves on to the next file when this one is done. */
-  const withAdvance = async (arg: vscode.Uri | undefined, fn: () => Promise<void>) => {
+  const withAdvance = async (arg: vscode.Uri | undefined, fn: () => Promise<boolean>) => {
     const uri = arg ?? vscode.window.activeTextEditor?.document.uri
-    const before = pendingKeys()
-    await fn()
-    if (uri) await advance(uri, before)
+    const before = pendingKeys(uri?.toString())
+    const done = await fn()
+    if (uri && done !== false) await advance(uri, before)
   }
 
   /** Counters, and for a reject a note so Claude doesn't redo it (delivered with the next prompt). */
@@ -216,19 +235,20 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     }
   }
 
-  const doAcceptFile = async (arg: unknown) => {
+  const doAcceptFile = async (arg: unknown): Promise<boolean> => {
     const f = await fileArgs(arg)
-    if (!f) return
+    if (!f) return false
     const writer = await store.writerOf(f.root, f.uri.fsPath, [])
     const out = await acceptFile(await ctxFor(f.root, f.uri.fsPath, f.rel, writer), await currentText(f.uri))
     report(out)
     if (out.ok) await recordOutcome(f.root, 'accepted')
     await refreshAfter(f.root)
+    return out.ok
   }
 
-  const doRejectFile = async (arg: unknown, confirmed = false) => {
+  const doRejectFile = async (arg: unknown, confirmed = false): Promise<boolean> => {
     const f = await fileArgs(arg)
-    if (!f) return
+    if (!f) return false
     const doc = openDocFor(f.uri)
     const writer = await store.writerOf(f.root, f.uri.fsPath, [])
     const out = await rejectFile(
@@ -249,7 +269,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
           { modal: true, detail: 'You can undo this with Cmd+Z / Ctrl+Z.' },
           'Delete',
         )) === 'Delete'
-      if (!ok) return
+      if (!ok) return false
       const edit = new vscode.WorkspaceEdit()
       edit.deleteFile(f.uri, { ignoreIfNotExists: true })
       await vscode.workspace.applyEdit(edit)
@@ -263,6 +283,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
         writer,
       )
     await refreshAfter(f.root)
+    return out.ok
   }
 
   const start = async (rootArg?: string) => {
@@ -299,7 +320,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
 
   const navFiles = async (): Promise<Array<NavFile & { uri: vscode.Uri }>> => {
     const out: Array<NavFile & { uri: vscode.Uri }> = []
-    for (const f of model.pendingFiles()) {
+    for (const f of store.reviewFiles(rootOf())) {
       const uri = vscode.Uri.file(f.fsPath)
       if (f.status === 'deleted' || f.binary || f.status === 'conflict') {
         out.push({ key: uri.toString(), lines: [], uri })
@@ -329,7 +350,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const file = files.find((f) => f.key === t.key)!
     const deleted =
       model.pendingFiles().find((p) => vscode.Uri.file(p.fsPath).toString() === t.key)?.status === 'deleted'
-    if (deleted) return showList()
+    if (deleted) return fullDiff(file.uri)
     const editor = await vscode.window.showTextDocument(file.uri, { preview: false })
     const pos = new vscode.Position(t.line, 0)
     editor.selection = new vscode.Selection(pos, pos)
@@ -403,7 +424,9 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       for (const f of files) {
         const uri = vscode.Uri.file(f.fsPath)
         const writer = await store.writerOf(f.root, f.fsPath, [])
-        await acceptFile(await ctxFor(f.root, f.fsPath, f.rel, writer), await currentText(uri))
+        const out = await acceptFile(await ctxFor(f.root, f.fsPath, f.rel, writer), await currentText(uri))
+        report(out)
+        if (out.ok) await recordOutcome(f.root, 'accepted')
       }
       for (const r of new Set(files.map((f) => f.root))) await refreshAfter(r)
     })
@@ -501,30 +524,32 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   reg('redline.acceptHunk', async (u, id, opts) => {
+    const quiet = !!(opts as { quiet?: boolean } | undefined)?.quiet
     const whole = wholeFile(u)
-    if (whole) return withAdvance(whole, () => doAcceptFile(whole))
+    if (whole) return quiet ? void (await doAcceptFile(whole)) : withAdvance(whole, () => doAcceptFile(whole))
     const t = await target(u, id)
     if (!t) return
-    const before = pendingKeys()
+    const before = pendingKeys(t.doc.uri.toString())
     const writer = await store.writerOf(t.rev.root, t.doc.uri.fsPath, t.hunk.newLines.map(stripEol))
     const c = await ctxFor(t.rev.root, t.doc.uri.fsPath, t.rev.rel, writer)
     const out = await acceptHunk(c, vscodeDoc(t.doc), t.hunk.id)
     if (out.ok) await recordOutcome(t.rev.root, 'accepted')
     report(out)
     await refreshAfter(t.rev.root)
-    if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
+    if (out.ok && !quiet) await advance(t.doc.uri, before)
   })
   reg('redline.rejectHunk', async (u, id, opts) => {
+    const quiet = !!(opts as { quiet?: boolean } | undefined)?.quiet
     const whole = wholeFile(u)
-    if (whole) return withAdvance(whole, () => doRejectFile(whole))
+    if (whole) return quiet ? void (await doRejectFile(whole, true)) : withAdvance(whole, () => doRejectFile(whole))
     const t = await target(u, id)
     if (!t) return
     // Rejecting the only change of a new file is rejecting the file: it's deleted (after a confirm)
     if (t.rev.status === 'added' && t.rev.hunks.length === 1)
-      return (opts as { quiet?: boolean } | undefined)?.quiet
-        ? doRejectFile(t.doc.uri, true) // part of a bulk reject the user already confirmed
+      return quiet
+        ? void (await doRejectFile(t.doc.uri, true)) // part of a bulk reject the user already confirmed
         : withAdvance(t.doc.uri, () => doRejectFile(t.doc.uri))
-    const before = pendingKeys()
+    const before = pendingKeys(t.doc.uri.toString())
     const first = stripEol(t.hunk.newLines[0] ?? t.hunk.oldLines[0] ?? '')
       .trim()
       .slice(0, 80)
@@ -541,10 +566,17 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       )
     report(out)
     await refreshAfter(t.rev.root)
-    if (out.ok && !(opts as { quiet?: boolean } | undefined)?.quiet) await advance(t.doc.uri, before)
+    if (out.ok && !quiet) await advance(t.doc.uri, before)
   })
-  reg('redline.acceptFile', (u) => withAdvance(toUri(u), () => doAcceptFile(u)))
-  reg('redline.rejectFile', (u) => withAdvance(toUri(u), () => doRejectFile(u)))
+  reg('redline.acceptFile', (u, opts) =>
+    (opts as { quiet?: boolean } | undefined)?.quiet
+      ? void doAcceptFile(u)
+      : withAdvance(toUri(u), () => doAcceptFile(u)),
+  )
+  reg('redline.rejectFile', (u, opts) => {
+    const o = opts as { quiet?: boolean; confirmed?: boolean } | undefined
+    return o?.quiet ? void doRejectFile(u, !!o.confirmed) : withAdvance(toUri(u), () => doRejectFile(u, !!o?.confirmed))
+  })
   reg('redline.nextFile', () => goFile(1))
   // From a change's block: the editor may not be focused (the click was in the block), so the file is passed
   reg('redline.gotoFile', (u, dir) => goFile(dir === -1 ? -1 : 1, toUri(u)?.toString()))
@@ -560,6 +592,16 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     reveal(ed, anchorLine(hunks[j]!, ed.document.lineCount))
   })
   reg('redline.prevFile', () => goFile(-1))
+  // From the continue banner: the first file of one worktree's review, or of any review when no root is given
+  reg('redline.continueReview', async (root) => {
+    await fresh()
+    const keys = store
+      .reviewFiles(typeof root === 'string' ? root : undefined)
+      .filter((f) => typeof root !== 'string' || f.root === root)
+      .map((f) => vscode.Uri.file(f.fsPath).toString())
+    for (const k of keys) if (await openAtFirstChange(k)) return
+    vscode.window.setStatusBarMessage('$(check) Nothing left to review there', 3000)
+  })
   reg('redline.acceptAll', acceptAll)
   reg('redline.rejectAll', rejectAll)
   reg('redline.next', () => go(1))

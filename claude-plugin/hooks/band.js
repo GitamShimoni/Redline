@@ -18,12 +18,56 @@ export const DEFAULT_MARK =
   '<path d="M27 29.2l2 2 4-4.2" fill="none" stroke="#1b1410" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
   '</svg>'
 
-export const MARK_PX = 30
+export const MARK_PX = 22
 /** The app refuses an Svg source of 131,072 characters or more. */
 export const SVG_LIMIT = 120_000
+/** Max characters of a worktree name shown in a pill, so long branch names never break narrow panes. */
+export const MAX_PILL_NAME = 18
+/** Max worktree pills drawn individually before collapsing the rest into "+N more". */
+export const MAX_PILLS = 3
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+const cutName = (name, max = MAX_PILL_NAME) => {
+  const s = String(name || '')
+  return s.length <= max ? s : s.slice(0, max - 1) + '…'
+}
+
+/** Rough pixel width for 12px semi-bold sans-serif text, accounting for wide uppercase/CJK glyphs. */
+function textWidthPx(text) {
+  let px = 0
+  for (const ch of String(text)) {
+    const code = ch.codePointAt(0) || 0
+    if (code > 0x2e7f) px += 12.5
+    else if (/[WM@%&#]/.test(ch)) px += 10
+    else if (/[A-Z]/.test(ch)) px += 8.2
+    else if (/[ilI1.,:;|!'` ]/.test(ch)) px += 4.2
+    else px += 7.2
+  }
+  return Math.ceil(px)
+}
+
+/** Strips active content and external resource links from a user-supplied SVG. */
+function sanitizeSvg(svg) {
+  let prev
+  let out = svg
+  do {
+    prev = out
+    out = out
+      .replace(/<script\b[^>]*\/>/gi, '')
+      .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+      .replace(/<foreignObject\b[^>]*\/>/gi, '')
+      .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\s*>/gi, '')
+  } while (out !== prev)
+  out = out
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(
+      /\s+(?:xlink:)?href\s*=\s*["']\s*(?:javascript:|vbscript:|data:\s*text\/html|https?:|\/\/)[^"']*["']/gi,
+      '',
+    )
+  return out
+}
 
 /**
  * A user's picture as an Svg source at `px`: an SVG gets its size set (and a viewBox from its old size), a PNG/JPG
@@ -39,14 +83,11 @@ export function avatarSource(kind, data, px = MARK_PX) {
     const w = /\swidth\s*=\s*["']?([\d.]+)/i.exec(tag)
     const h = /\sheight\s*=\s*["']?([\d.]+)/i.exec(tag)
     tag = tag.replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    if (!/viewBox/i.test(tag) && w && h) tag = tag.replace(/<svg/i, `<svg viewBox="0 0 ${w[1]} ${h[1]}"`)
-    if (!/xmlns=/i.test(tag)) tag = tag.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"')
-    tag = tag.replace(/<svg/i, `<svg width="${px}" height="${px}" preserveAspectRatio="xMidYMid meet"`)
-    // Scripts never run in the band; drop them so the picture stays a picture
-    out = data
-      .slice(open.index)
-      .replace(open[0], tag)
-      .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    if (!/viewBox/i.test(tag) && w && h) tag = tag.replace(/<svg/i, () => `<svg viewBox="0 0 ${w[1]} ${h[1]}"`)
+    if (!/xmlns=/i.test(tag)) tag = tag.replace(/<svg/i, () => '<svg xmlns="http://www.w3.org/2000/svg"')
+    tag = tag.replace(/<svg/i, () => `<svg width="${px}" height="${px}" preserveAspectRatio="xMidYMid meet"`)
+    // Scripts and event handlers never run in the band; drop them so the picture stays a picture
+    out = sanitizeSvg(tag + data.slice(open.index + open[0].length))
   } else {
     const mime = kind === 'png' ? 'image/png' : 'image/jpeg'
     const b64 = String(data).replace(/\s+/g, '')
@@ -59,25 +100,42 @@ export function avatarSource(kind, data, px = MARK_PX) {
   return out.length < SVG_LIMIT ? out : null
 }
 
-/** A worktree pill: its color dot, name and count. */
+/** A worktree pill: its color dot, truncated name and count. Vertical padding is baked in so rows breathe cleanly. */
 export function pillSvg(name, count, rgb) {
-  const text = name + ' ' + count
-  const w = Math.round(text.length * 6.7 + 30)
+  const short = cutName(name)
+  const text = short + ' ' + count
+  const w = Math.min(200, Math.max(52, textWidthPx(text) + 28))
   const c = `rgb(${rgb.join(',')})`
+  return {
+    alt: name + ' ' + count,
+    width: w,
+    height: 24,
+    source:
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="24" viewBox="0 0 ${w} 24">` +
+      `<defs><clipPath id="p"><rect y="3" width="${w}" height="18" rx="9"/></clipPath></defs>` +
+      `<rect y="3" width="${w}" height="18" rx="9" fill="${c}" fill-opacity=".18"/>` +
+      `<circle cx="10" cy="12" r="3.5" fill="${c}"/>` +
+      `<g clip-path="url(#p)"><text x="19" y="15.5" font-family="-apple-system,Segoe UI,Inter,sans-serif" font-size="11.5" font-weight="600" fill="${c}">${esc(text)}</text></g></svg>`,
+  }
+}
+
+/** Compact overflow pill when more than MAX_PILLS worktrees wait for review. */
+export function morePillSvg(extra) {
+  const text = `+${extra} more`
+  const w = Math.max(54, textWidthPx(text) + 18)
   return {
     alt: text,
     width: w,
-    height: 20,
+    height: 24,
     source:
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" viewBox="0 0 ${w} 20">` +
-      `<rect width="${w}" height="20" rx="10" fill="${c}" fill-opacity=".18"/>` +
-      `<circle cx="11" cy="10" r="4" fill="${c}"/>` +
-      `<text x="20" y="14" font-family="-apple-system,Segoe UI,Inter,sans-serif" font-size="12" font-weight="600" fill="${c}">${esc(text)}</text></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="24" viewBox="0 0 ${w} 24">` +
+      `<rect y="3" width="${w}" height="18" rx="9" fill="#8a8a8a" fill-opacity=".18"/>` +
+      `<text x="9" y="15.5" font-family="-apple-system,Segoe UI,Inter,sans-serif" font-size="11.5" font-weight="600" fill="#a0a0a0">${esc(text)}</text></svg>`,
   }
 }
 
 /** A sweep that runs while Claude works (SMIL: runs only in an interactive Svg). */
-export function sweepSvg(w = 90) {
+export function sweepSvg(w = 64) {
   return {
     alt: 'working',
     width: w,
@@ -130,43 +188,137 @@ export function bandView(ui, m, act) {
   const Svg = m.desktop ? ui.Svg : null
   const btn = (key, label, onPress) =>
     Button(m.desktop ? { key, label, onPress } : { key, label, onPress, plain: true })
-  const row = []
-  row.push(
+
+  // Row 1: compact status on the left, grouped action buttons on the right so they never split across lines
+  const status = [
     Svg && m.mark
       ? Svg({ key: 'rl-mark', alt: 'Redline', width: MARK_PX, height: MARK_PX, source: m.mark })
-      : Text({ color: 'claude', bold: true, children: ['◆'] }),
-  )
+      : Text({ key: 'rl-mark', color: 'claude', bold: true, children: ['◆'] }),
+  ]
+  const actions = []
+
   if (m.state === 'editing') {
-    row.push(Text({ bold: true, children: ['Claude is editing'] }))
-    if (Svg) row.push(Svg({ key: 'rl-sweep', ...sweepSvg() }))
-    if (m.editingFiles) row.push(Text({ dimColor: true, children: [plural(m.editingFiles, 'file') + ' so far'] }))
-  } else if (m.state === 'review') {
-    row.push(Text({ bold: true, children: [plural(m.files, 'file') + ' to review'] }))
-    for (const w of m.worktrees)
-      row.push(
-        Svg
-          ? Svg({ key: 'rl-wt-' + w.name, ...pillSvg(w.name, w.files, w.rgb) })
-          : Text({ children: [w.emoji + ' ' + w.name + ' ' + w.files] }),
+    status.push(Text({ key: 'rl-title', bold: true, wrap: 'truncate-end', children: ['Claude is editing'] }))
+    if (Svg) status.push(Svg({ key: 'rl-sweep', ...sweepSvg() }))
+    if (m.editingFiles)
+      status.push(
+        Text({
+          key: 'rl-count',
+          dimColor: true,
+          wrap: 'truncate-end',
+          children: ['· ' + plural(m.editingFiles, 'file')],
+        }),
       )
-    row.push(btn('rl-review', 'Review', act.review))
-    row.push(btn('rl-accept', m.confirming ? `Accept ${plural(m.files, 'file')}?` : 'Accept all', act.acceptAll))
+  } else if (m.state === 'review') {
+    status.push(
+      Text({ key: 'rl-title', bold: true, wrap: 'truncate-end', children: [plural(m.files, 'file') + ' to review'] }),
+    )
+    actions.push(btn('rl-review', 'Review', act.review))
+    // Keep confirmation label compact (<= "Accept all") so clicking never widens the button and shifts the layout
+    actions.push(btn('rl-accept', m.confirming ? 'Confirm?' : 'Accept all', act.acceptAll))
   } else {
-    row.push(Text({ color: 'success', bold: true, children: ['✓ All reviewed'] }))
+    status.push(
+      Text({ key: 'rl-title', color: 'success', bold: true, wrap: 'truncate-end', children: ['✓ All reviewed'] }),
+    )
   }
-  if (m.usage) row.push(Text({ dimColor: true, children: [m.usage] }))
-  if (m.summary) row.push(btn('rl-more', m.open ? '▾' : '▸', act.toggle))
-  const line = Box({
-    key: 'rl-row',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    columnGap: 1,
-    children: row,
-  })
-  if (!m.open || !m.summary) return line
-  return Box({
-    key: 'rl-band',
-    flexDirection: 'column',
-    children: [line, Text({ key: 'rl-summary', dimColor: true, wrap: 'wrap', children: ['  ↳ ' + m.summary] })],
-  })
+  if (m.summary) actions.push(btn('rl-more', m.open ? '▾' : '▸', act.toggle))
+
+  const headerChildren = [
+    Box({
+      key: 'rl-status',
+      flexDirection: 'row',
+      alignItems: 'center',
+      columnGap: 1,
+      flexGrow: 1,
+      flexShrink: 1,
+      minWidth: 0,
+      children: status,
+    }),
+  ]
+  if (actions.length) {
+    headerChildren.push(
+      Box({
+        key: 'rl-actions',
+        flexDirection: 'row',
+        alignItems: 'center',
+        columnGap: 1,
+        flexShrink: 0,
+        children: actions,
+      }),
+    )
+  }
+
+  const rows = [
+    Box({
+      key: 'rl-row',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      columnGap: 1,
+      minWidth: 0,
+      flexShrink: 1,
+      children: headerChildren,
+    }),
+  ]
+
+  // Row 2: worktree pills (truncated + capped) and usage, separate from buttons so narrow monitors never collide
+  const meta = []
+  if (m.state === 'review' && m.worktrees.length) {
+    const shown = m.worktrees.slice(0, MAX_PILLS)
+    for (let i = 0; i < shown.length; i++) {
+      const w = shown[i]
+      const key = 'rl-wt-' + i + '-' + w.name
+      meta.push(
+        Svg
+          ? Svg({ key, ...pillSvg(w.name, w.files, w.rgb) })
+          : Text({ key, wrap: 'truncate-end', children: [w.emoji + ' ' + cutName(w.name) + ' ' + w.files] }),
+      )
+    }
+    const extra = m.worktrees.length - shown.length
+    if (extra > 0) {
+      meta.push(
+        Svg
+          ? Svg({ key: 'rl-wt-more', ...morePillSvg(extra) })
+          : Text({ key: 'rl-wt-more', dimColor: true, children: [`+${extra} more`] }),
+      )
+    }
+  }
+  if (m.usage) meta.push(Text({ key: 'rl-usage', dimColor: true, wrap: 'truncate-end', children: [m.usage] }))
+  if (meta.length) {
+    rows.push(
+      Box({
+        key: 'rl-meta',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        columnGap: 1,
+        minWidth: 0,
+        flexShrink: 1,
+        children: meta,
+      }),
+    )
+  }
+
+  // Row 3: collapsible one-line summary
+  if (m.open && m.summary) {
+    rows.push(
+      Box({
+        key: 'rl-summary-row',
+        flexDirection: 'row',
+        minWidth: 0,
+        flexShrink: 1,
+        children: [Text({ key: 'rl-summary', dimColor: true, wrap: 'wrap', children: ['↳ ' + m.summary] })],
+      }),
+    )
+  }
+
+  return rows.length === 1
+    ? rows[0]
+    : Box({
+        key: 'rl-band',
+        flexDirection: 'column',
+        minWidth: 0,
+        flexShrink: 1,
+        children: rows,
+      })
 }

@@ -114,12 +114,18 @@ export class Decorator implements vscode.Disposable {
 }
 
 /** 🟦 be-kling4 · ✓ Accept · ✕ Reject · Ask · Why · ⌄ N removed · Diff above every change (codicons). */
-export class Lenses implements vscode.CodeLensProvider {
+export class Lenses implements vscode.CodeLensProvider, vscode.Disposable {
   private emitter = new vscode.EventEmitter<void>()
   readonly onDidChangeCodeLenses = this.emitter.event
+  private sub: vscode.Disposable
 
   constructor(private store: ReviewStore) {
-    store.onDidChange(() => this.emitter.fire())
+    this.sub = store.onDidChange(() => this.emitter.fire())
+  }
+
+  dispose(): void {
+    this.sub.dispose()
+    this.emitter.dispose()
   }
 
   provideCodeLenses(doc: vscode.TextDocument): vscode.CodeLens[] {
@@ -189,12 +195,28 @@ export class Lenses implements vscode.CodeLensProvider {
  */
 export class ReviewBar implements vscode.Disposable {
   private items = [
-    { text: '$(chevron-left)', tooltip: 'Previous file to review (⌥⇧[)', command: 'redline.prevFile' },
+    {
+      text: '$(chevron-left)',
+      tooltip: `Previous file to review (${process.platform === 'darwin' ? '⌥⇧[' : 'Alt+Shift+['})`,
+      command: 'redline.prevFile',
+    },
     { text: '', tooltip: 'All changes to review', command: 'redline.list' },
-    { text: '$(chevron-right)', tooltip: 'Next file to review (⌥⇧])', command: 'redline.nextFile' },
-    { text: '$(arrow-up)', tooltip: 'Previous change (⌥[)', command: 'redline.prev' },
+    {
+      text: '$(chevron-right)',
+      tooltip: `Next file to review (${process.platform === 'darwin' ? '⌥⇧]' : 'Alt+Shift+]'})`,
+      command: 'redline.nextFile',
+    },
+    {
+      text: '$(arrow-up)',
+      tooltip: `Previous change (${process.platform === 'darwin' ? '⌥[' : 'Alt+['})`,
+      command: 'redline.prev',
+    },
     { text: '', tooltip: 'Change at the cursor', command: undefined },
-    { text: '$(arrow-down)', tooltip: 'Next change (⌥])', command: 'redline.next' },
+    {
+      text: '$(arrow-down)',
+      tooltip: `Next change (${process.platform === 'darwin' ? '⌥]' : 'Alt+]'})`,
+      command: 'redline.next',
+    },
     { text: '$(close) Reject file', tooltip: 'Reject every change in this file', command: 'redline.rejectFile' },
     { text: '$(check) Accept file', tooltip: 'Accept every change in this file', command: 'redline.acceptFile' },
     {
@@ -234,10 +256,11 @@ export class ReviewBar implements vscode.Disposable {
     }
     if (!enabled()) return show(false, 0, 8)
     const files = this.store.model.pendingFiles()
-    const keys = files.map((f) => vscode.Uri.file(f.fsPath).toString())
     const ed = vscode.window.activeTextEditor
     const at = ed && this.store.model.locate(ed.document.uri.fsPath)
     const root = at && this.store.model.isActive(at.root) ? at.root : undefined
+    // Paused worktrees aren't counted or stepped through, except the one you're in
+    const keys = this.store.reviewFiles(root).map((f) => vscode.Uri.file(f.fsPath).toString())
     const rev = ed && this.store.review(ed.document.uri)
     const label = root ? this.store.labelOf(root) + ' · ' : ''
     // Open PR: this worktree has nothing pending and something staged
@@ -261,7 +284,8 @@ export class ReviewBar implements vscode.Disposable {
     }
     show(false, 8, 8)
     if (!keys.length) return show(false, 0, 7)
-    this.items[1]!.text = label + fileLabel(keys, ed?.document.uri.toString())
+    const paused = !!root && this.store.isPaused(root)
+    this.items[1]!.text = label + (paused ? '⏸ paused · ' : '') + fileLabel(keys, ed?.document.uri.toString())
     show(true, 0, 2)
     if (!ed || !rev?.hunks.length) return show(false, 3, 7)
     this.items[4]!.text =

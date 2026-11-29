@@ -6,7 +6,7 @@ import { joinLines, splitLines } from '../../src/core/text'
 import { Git } from '../../src/git/git'
 import { acceptFile, acceptHunk, rejectFile, rejectHunk, type Ctx } from '../../src/review/actions'
 import { Baselines } from '../../src/review/baselines'
-import { beforeText, list } from '../../src/review/history'
+import { beforeText, list, markUndone, prune, record } from '../../src/review/history'
 import type { Doc } from '../../src/review/types'
 import { makeRepo } from '../helpers'
 
@@ -106,5 +106,39 @@ describe('actions on baselines', () => {
     await acceptFile(c, 'hello\n')
     expect(r.git('show', ':n.txt')).toBe('hello\n')
     expect(await baselines.entry(file)).toBeUndefined()
+  })
+
+  it('modified binary files: reject refuses instead of wiping to 0 bytes', async () => {
+    const r = makeRepo({ 'img.bin': 'x' })
+    const git = new Git(r.root)
+    const irDir = await git.irDir()
+    const file = path.join(r.root, 'img.bin')
+    const baselines = new Baselines(irDir)
+    await baselines.add(file, null, 'S1', true)
+    const c: Ctx = { baselines, git, irDir, file, rel: 'img.bin', stage: false }
+    const out = await rejectFile(c, undefined, 'new-binary')
+    expect(out).toMatchObject({ ok: false, reason: 'binary' })
+  })
+
+  it('history prune handles undoOf records without crashing', async () => {
+    const r = makeRepo({ 'f.txt': 'a\n' })
+    const git = new Git(r.root)
+    const irDir = await git.irDir()
+    const file = path.join(r.root, 'f.txt')
+    const e = await record(
+      irDir,
+      {
+        action: 'accept',
+        scope: 'file',
+        file,
+        rel: 'f.txt',
+        lines: 'whole file',
+        sessionId: 'S1',
+        restores: 'baseline',
+      },
+      'a\n',
+    )
+    await markUndone(irDir, e)
+    await expect(prune(irDir)).resolves.toBeUndefined()
   })
 })

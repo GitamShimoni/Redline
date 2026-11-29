@@ -18,7 +18,8 @@ import {
   type RegistryEntry,
   type SessionBeat,
 } from '../review/files'
-import { ReviewModel, type FileReview } from '../review/model'
+import { ReviewModel, type FileReview, type RepoFile } from '../review/model'
+import { parsePaused, reviewable } from './plan'
 
 const DOC_DEBOUNCE_MS = 150
 const REPO_DEBOUNCE_MS = 300
@@ -93,6 +94,21 @@ export class ReviewStore implements vscode.Disposable {
     return paletteEntry(this.colorOf(root)).emoji + ' ' + (e?.name ?? path.basename(root))
   }
 
+  /** Worktrees whose review you paused (~/.claude/inline-review/paused.json, so every window agrees). */
+  paused: ReadonlySet<string> = new Set()
+
+  isPaused(root: string): boolean {
+    return this.paused.has(root)
+  }
+
+  /**
+   * Pending files to step through: paused worktrees are left out, except `current` (the worktree you're
+   * reviewing, so its own files still come next). Empty while Redline is off.
+   */
+  reviewFiles(current?: string): RepoFile[] {
+    return enabled() ? reviewable(this.model.pendingFiles(), this.paused, current) : []
+  }
+
   /** The session working in this worktree with a recent heartbeat, if any. */
   liveSession(root: string): SessionBeat | undefined {
     const now = Date.now()
@@ -158,7 +174,18 @@ export class ReviewStore implements vscode.Disposable {
     return u && typeof u.contextPct === 'number' ? u.contextPct : null
   }
 
-  async refreshShared(): Promise<void> {
+  private sharedInFlight: Promise<void> | null = null
+  private repoSubs = new Map<string, vscode.Disposable>()
+
+  refreshShared(): Promise<void> {
+    if (!this.sharedInFlight)
+      this.sharedInFlight = this.refreshSharedNow().finally(() => {
+        this.sharedInFlight = null
+      })
+    return this.sharedInFlight
+  }
+
+  private async refreshSharedNow(): Promise<void> {
     const wasKilled = killed
     killed = (await readText(userPath(FILES.off))) !== null
     if (killed !== wasKilled) {
@@ -166,9 +193,16 @@ export class ReviewStore implements vscode.Disposable {
       await this.refreshAll()
       this.lastSignature = ''
     }
-    const before = JSON.stringify(this.registry)
+    const before = JSON.stringify([this.registry, [...this.paused]])
     try {
-      ;[this.registry, this.sessions, this.usage] = await Promise.all([readRegistry(), readSessions(), readUsage()])
+      let paused: string | null
+      ;[this.registry, this.sessions, this.usage, paused] = await Promise.all([
+        readRegistry(),
+        readSessions(),
+        readUsage(),
+        readText(userPath(FILES.paused)),
+      ])
+      this.paused = new Set(parsePaused(paused))
     } catch (err) {
       this.log.appendLine('Reading shared files: ' + String(err))
     }
@@ -182,7 +216,7 @@ export class ReviewStore implements vscode.Disposable {
     }
     this.sharedEmitter.fire()
     // Usage and heartbeats change constantly; only a registry change (colors, names) redraws the code
-    if (JSON.stringify(this.registry) !== before || killed !== wasKilled) this.fire()
+    if (JSON.stringify([this.registry, [...this.paused]]) !== before || killed !== wasKilled) this.fire()
   }
 
   async init(): Promise<void> {
@@ -191,9 +225,14 @@ export class ReviewStore implements vscode.Disposable {
       this.gitPath = api.git.path || 'git'
       for (const r of api.repositories) await this.addRepo(r)
       this.disposables.push(
-        api.onDidOpenRepository((r) => void this.addRepo(r)),
+        api.onDidOpenRepository((r) => void this.addRepo(r).catch((err) => this.log.appendLine(String(err)))),
         api.onDidCloseRepository((r) => {
-          this.model.removeRepo(r.rootUri.fsPath)
+          const root = r.rootUri.fsPath
+          this.model.removeRepo(root)
+          this.repoSubs.get(root)?.dispose()
+          this.repoSubs.delete(root)
+          this.baselineWatchers.get(root)?.dispose()
+          this.baselineWatchers.delete(root)
           this.fire()
         }),
       )
@@ -211,16 +250,16 @@ export class ReviewStore implements vscode.Disposable {
     let sharedTimer: NodeJS.Timeout | undefined
     const onShared = () => {
       clearTimeout(sharedTimer)
-      sharedTimer = setTimeout(() => void this.refreshShared(), 200)
+      sharedTimer = setTimeout(() => void this.refreshShared().catch(() => undefined), 200)
     }
-    const poll = setInterval(() => void this.refreshShared(), 30_000)
+    const poll = setInterval(() => void this.refreshShared().catch(() => undefined), 30_000)
     // Changes made outside this window's folders (another worktree, a shell in Claude: git restore, rm) don't
     // reach the file watcher: re-read repos under review every few seconds while the window is in front
     const review = setInterval(() => {
       if (!vscode.window.state.focused || !enabled()) return
       for (const r of this.model.roots()) if (this.model.isActive(r)) this.scheduleRepo(r)
     }, 8000)
-    this.disposables.push({ dispose: () => clearInterval(review) })
+    this.disposables.push({ dispose: () => clearInterval(review) }, { dispose: () => clearTimeout(sharedTimer) })
     this.disposables.push(
       shared,
       shared.onDidCreate(onShared),
@@ -249,6 +288,7 @@ export class ReviewStore implements vscode.Disposable {
         const st = await vscode.workspace.fs.stat(uri)
         const stamp = st.mtime + ':' + st.size
         if (seen.get(uri.fsPath) === stamp) return
+        if (seen.size > 5000) seen.clear()
         seen.set(uri.fsPath, stamp)
       } catch {
         // Gone or unreadable: let the refresh find out
@@ -300,7 +340,10 @@ export class ReviewStore implements vscode.Disposable {
   private async addRepo(r: GitApiRepository): Promise<void> {
     const root = (await GitRaw.findRoot(r.rootUri.fsPath, this.gitPath)) ?? r.rootUri.fsPath
     await this.model.addRepo(root, this.gitPath)
-    this.disposables.push(r.state.onDidChange(() => this.scheduleRepo(root)))
+    if (!this.repoSubs.has(root)) {
+      const sub = r.state.onDidChange(() => this.scheduleRepo(root))
+      this.repoSubs.set(root, sub)
+    }
     await this.refreshRepo(root)
   }
 
@@ -427,7 +470,7 @@ export class ReviewStore implements vscode.Disposable {
       killed,
       [...this.reviews.entries()].map(([k, r]) => [k, r.status, r.hunks.map((h) => h.id + '@' + h.newStart)]),
       this.model.pendingFiles().map((f) => [f.fsPath, f.status, f.added, f.removed]),
-      this.model.roots().map((r) => [r, this.model.isActive(r), this.colorOf(r)]),
+      this.model.roots().map((r) => [r, this.model.isActive(r), this.colorOf(r), this.isPaused(r)]),
     )
     const active = ed?.document.uri.toString()
     if (signature === this.lastSignature && active === this.lastActive) return
@@ -444,9 +487,12 @@ export class ReviewStore implements vscode.Disposable {
 
   dispose(): void {
     for (const t of this.timers.values()) clearTimeout(t)
+    for (const s of this.repoSubs.values()) s.dispose()
+    for (const w of this.baselineWatchers.values()) w.dispose()
     for (const d of this.disposables) d.dispose()
     this.emitter.dispose()
     this.sharedEmitter.dispose()
     this.offEmitter.dispose()
+    this.totalEmitter.dispose()
   }
 }

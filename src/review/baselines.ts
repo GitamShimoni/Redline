@@ -27,7 +27,8 @@ interface Manifest {
  * Claude plugin adds baselines to the same file.
  */
 export class Baselines {
-  private cache: { mtime: number; manifest: Manifest } | null = null
+  private cache: { stamp: string; manifest: Manifest } | null = null
+  private chain: Promise<unknown> = Promise.resolve()
 
   constructor(readonly irDir: string) {}
 
@@ -40,42 +41,54 @@ export class Baselines {
   }
 
   async manifest(): Promise<Manifest> {
-    let mtime = 0
+    let stamp = ''
     try {
-      mtime = (await fs.stat(this.manifestPath)).mtimeMs
+      const st = await fs.stat(this.manifestPath)
+      stamp = `${st.mtimeMs}:${st.size}:${st.ino}`
     } catch {
       return { files: {} }
     }
-    if (this.cache && this.cache.mtime === mtime) return this.cache.manifest
+    if (this.cache && this.cache.stamp === stamp) return this.cache.manifest
     const manifest = parseManifest(await readText(this.manifestPath)) as Manifest
-    this.cache = { mtime, manifest }
+    this.cache = { stamp, manifest }
     return manifest
   }
 
-  private async write(fn: (m: Manifest) => Manifest): Promise<void> {
-    this.cache = null
-    const next = fn(await this.manifest())
-    await writeAtomic(this.manifestPath, JSON.stringify(next, null, 1))
-    this.cache = null
+  private write(fn: (m: Manifest) => Manifest): Promise<void> {
+    const run = async () => {
+      this.cache = null
+      const next = fn(await this.manifest())
+      await writeAtomic(this.manifestPath, JSON.stringify(next, null, 1))
+      this.cache = null
+    }
+    const next = this.chain.then(run, run)
+    this.chain = next.catch(() => undefined)
+    return next
   }
 
   async entry(file: string): Promise<BaselineEntry | undefined> {
     return (await this.manifest()).files[file]
   }
 
-  /** The baseline text; null when the file didn't exist before Claude created it. */
+  /**
+   * The baseline text; null when the file didn't exist before Claude created it;
+   * undefined when untracked, binary (no text snapshot), or the snapshot blob is missing.
+   */
   async text(file: string): Promise<string | null | undefined> {
     const e = await this.entry(file)
-    if (!e) return undefined
+    if (!e || e.binary) return undefined
     if (!e.existed) return null
-    return (await readText(this.blobPath(file))) ?? ''
+    const blob = await readText(this.blobPath(file))
+    return blob === null ? undefined : blob
   }
 
   /** Adds a baseline (first snapshot wins). text null = the file didn't exist. */
-  async add(file: string, text: string | null, sessionId?: string): Promise<void> {
+  async add(file: string, text: string | null, sessionId?: string, binary = false): Promise<void> {
     if (await this.entry(file)) return
-    if (text !== null) await writeAtomic(this.blobPath(file), text)
-    await this.write((m) => addBaseline(m, file, { existed: text !== null, sessionId }))
+    if (text !== null && !binary) await writeAtomic(this.blobPath(file), text)
+    await this.write((m) =>
+      addBaseline(m, file, { existed: text !== null || binary, sessionId, ...(binary ? { binary: true } : {}) }),
+    )
   }
 
   /** Moves a baseline (accept). text null = "the file doesn't exist" (a deletion accepted the other way). */

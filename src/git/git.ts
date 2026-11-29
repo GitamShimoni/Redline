@@ -91,8 +91,8 @@ export class GitRaw {
 
   protected async run(args: string[], input?: string): Promise<Buffer> {
     let r = await exec(this.gitPath, this.root, args, input)
-    if (r.code !== 0 && r.stderr.includes('index.lock')) {
-      await new Promise((res) => setTimeout(res, LOCK_RETRY_MS))
+    for (let tries = 0; tries < 3 && r.code !== 0 && r.stderr.includes('index.lock'); tries++) {
+      await new Promise((res) => setTimeout(res, LOCK_RETRY_MS * (tries + 1)))
       r = await exec(this.gitPath, this.root, args, input)
     }
     if (r.code !== 0) throw new Error('git ' + args[0] + ' failed: ' + r.stderr.trim())
@@ -106,6 +106,8 @@ export class GitRaw {
     const [mode, sha, stage] = meta!.split(' ')
     if (ls.length > 1 || stage !== '0')
       return { mode: mode!, sha: sha!, text: '', binary: false, lfs: false, conflict: true }
+    // Git submodule (gitlink): sha is a commit, not a blob
+    if (mode === '160000') return { mode: mode!, sha: sha!, text: '', binary: true, lfs: false, conflict: false }
     const attr = (await this.run(['check-attr', 'filter', '--', rel])).toString('utf8')
     const lfs = /: filter: lfs\s*$/.test(attr)
     const buf = await this.run(['cat-file', '--filters', '--path=' + rel, sha!])
@@ -149,7 +151,7 @@ export class GitRaw {
 
   async pending(): Promise<PendingFile[]> {
     const [numstat, untracked, deleted, unmerged] = await Promise.all([
-      this.run(['diff', '--numstat', '-z']),
+      this.run(['diff', '--numstat', '-z', '--no-renames']),
       this.run(['ls-files', '--others', '--exclude-standard', '-z']),
       this.run(['ls-files', '--deleted', '-z']),
       this.run(['ls-files', '-u', '-z']),

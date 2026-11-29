@@ -8,6 +8,8 @@ export interface WorktreeInfo {
   repoName: string
   /** "🟦 be-kling4" */
   label: string
+  /** paused: its changes still show, but navigation and the continue banner skip it */
+  paused?: boolean
 }
 
 export interface SessionInfo {
@@ -192,11 +194,11 @@ export function reviewTree(input: ReviewInput): { nodes: Node[]; message: string
       wtNodes.push({
         id: 'w:' + root,
         label: wt?.label ?? root,
-        description: counts(wb),
-        tooltip: root,
-        icon: 'git-branch',
-        contextValue: 'worktree',
-        expanded: true,
+        description: (wt?.paused ? '⏸ paused · ' : '') + counts(wb),
+        tooltip: root + (wt?.paused ? '\nPaused: skipped by next / previous file and auto-advance' : ''),
+        icon: wt?.paused ? 'debug-pause' : 'git-branch',
+        contextValue: wt?.paused ? 'worktree-paused' : 'worktree',
+        expanded: !wt?.paused,
         children: sessionNodes,
       })
     }

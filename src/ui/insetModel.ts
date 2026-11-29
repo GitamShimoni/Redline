@@ -1,4 +1,5 @@
 // Pure parts of rich mode (no `vscode`), unit-tested.
+import { randomBytes } from 'node:crypto'
 import type { Hunk } from '../core/hunks'
 import { stripEol } from '../core/text'
 
@@ -13,7 +14,12 @@ const ICON = {
   right: svg('M6 4l4 4-4 4'),
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** "🟦 be-kling4" → "be-kling4": the block draws the worktree's color as a dot instead. */
+const plainLabel = (s: string) => s.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')
+
+const makeNonce = () => randomBytes(16).toString('base64')
 
 /** The block's HTML: header with buttons, then the removed lines. Pure. */
 export function insetHtml(
@@ -52,8 +58,9 @@ export function insetHtml(
     `<span class="seg"><button class="icon" data-cmd="${prev}" title="Previous ${what}">${icons[0]}</button>` +
     `<span class="count" title="${what} ${at[0]} of ${at[1]}">${at[0]} / ${at[1]}</span>` +
     `<button class="icon" data-cmd="${next}" title="Next ${what}">${icons[1]}</button></span>`
+  const nonce = makeNonce()
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
   /* Cursor-style: quiet chrome, one filled action, shortcuts shown in place. Theme colors only, so every theme fits. */
   :root {
@@ -106,7 +113,7 @@ export function insetHtml(
   @media (max-width: 560px) { .text, .who .name, .position { display: none; } }
 </style></head><body>
 <div class="row bar">
-  <span class="who" title="${esc(opts.label)}"><span class="dot"></span><span class="name">${esc(opts.label)}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
+  <span class="who" title="${esc(plainLabel(opts.label))}"><span class="dot"></span><span class="name">${esc(plainLabel(opts.label))}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
   ${opts.risk && opts.risk !== 'low' ? `<span class="tag ${esc(opts.risk)}">${opts.risk === 'high' ? 'High risk' : 'Medium risk'}</span>` : ''}
   ${(opts.flags ?? []).map((f) => `<span class="tag flag">${esc(f)}</span>`).join('')}
   <span class="spacer"></span>
@@ -118,9 +125,13 @@ export function insetHtml(
   <button class="accept" data-cmd="accept" title="Keep this change">Accept${what}<kbd>${k('⌥⌘Y', 'Ctrl+Alt+Y')}</kbd></button>
 </div>
 ${rows}${more ? `<div class="row more">… ${more} more removed lines (Diff shows all)</div>` : ''}
-<script>
+${insetScript(nonce)}</body></html>`
+}
+
+/** Buttons post { cmd, root }; the mouse wheel goes to the editor. Shared by change blocks and the banner. */
+const insetScript = (nonce: string) => `<script nonce="${nonce}">
   const vscode = acquireVsCodeApi()
-  document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) vscode.postMessage({ cmd: b.dataset.cmd }) })
+  document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) vscode.postMessage({ cmd: b.dataset.cmd, root: b.dataset.root }) })
   // The block is a frame of its own and swallows the mouse wheel: hand it to the editor, so scrolling never sticks here
   let dy = 0, queued = false
   document.addEventListener('wheel', (e) => {
@@ -130,7 +141,66 @@ ${rows}${more ? `<div class="row more">… ${more} more removed lines (Diff show
     queued = true
     requestAnimationFrame(() => { vscode.postMessage({ cmd: 'wheel', dy }); dy = 0; queued = false })
   }, { passive: false })
-</script></body></html>`
+</script>`
+
+/** One worktree's review waiting, as the continue banner shows it. */
+export interface WaitingReview {
+  root: string
+  /** "🟦 be-kling4" */
+  label: string
+  rgb: number[]
+  files: number
+}
+
+/**
+ * The continue banner at the top of a file with nothing to review, while reviews wait elsewhere:
+ * "Reviews waiting  [🟦 be-kling4 · 3 files ⏸]  [🟩 fe-x · 1 file ⏸]   Continue review ›   2 paused". Pure.
+ * Buttons: continue (the next file of any review), open (that worktree's first file), pause, choose (paused ones).
+ */
+export function bannerHtml(reviews: WaitingReview[], opts: { cspSource: string; paused: number }): string {
+  const attr = (s: string) => esc(s).replace(/"/g, '&quot;')
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+  const chips = reviews
+    .map(
+      (r) =>
+        `<span class="chip"><span class="dot" style="background: rgb(${r.rgb.join(',')})"></span>` +
+        `<button class="open" data-cmd="open" data-root="${attr(r.root)}" title="Review ${attr(plainLabel(r.label))}">${esc(plainLabel(r.label))} · ${plural(r.files, 'file')}</button>` +
+        `<button class="pause" data-cmd="pause" data-root="${attr(r.root)}" title="Pause this review: skipped until you resume it">⏸</button></span>`,
+    )
+    .join('')
+  const nonce = makeNonce()
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
+  .bar { height: 100vh; display: flex; align-items: center; gap: 6px; font-family: var(--vscode-font-family); font-size: 11px;
+         padding: 0 6px 0 8px; white-space: nowrap; overflow: hidden; color: var(--vscode-descriptionForeground);
+         background: var(--vscode-editorWidget-background, #252526);
+         border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, rgba(128,128,128,.35))); }
+  .title { margin-right: 2px; }
+  .chip { display: inline-flex; align-items: center; height: 20px; box-sizing: border-box; border-radius: 5px; overflow: hidden;
+          border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, rgba(128,128,128,.35))); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: 7px; }
+  button { font: inherit; border: 0; cursor: pointer; height: 100%; background: transparent; color: var(--vscode-foreground);
+           padding: 0 7px; display: inline-flex; align-items: center; gap: 5px; transition: background .12s; }
+  button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18)); }
+  button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  .pause { padding: 0 6px; opacity: .7; border-left: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, rgba(128,128,128,.35))); }
+  .spacer { flex: 1; }
+  .go { height: 20px; border-radius: 5px; font-weight: 500; background: var(--vscode-button-background, #0e639c);
+        color: var(--vscode-button-foreground, #fff); }
+  .go:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
+  .paused { color: var(--vscode-descriptionForeground); height: 20px; border-radius: 5px; }
+  @media (max-width: 560px) { .title, .paused { display: none; } }
+</style></head><body>
+<div class="bar">
+  <span class="title">Reviews waiting</span>
+  ${chips}
+  <span class="spacer"></span>
+  ${opts.paused ? `<button class="paused" data-cmd="choose" title="Choose which reviews to go through">${plural(opts.paused, 'paused review')}</button>` : ''}
+  <button class="go" data-cmd="continue">Continue review ›</button>
+</div>
+${insetScript(nonce)}</body></html>`
 }
 
 /** Height of a change's block, in editor lines: the button bar plus the removed lines. */
@@ -139,27 +209,5 @@ export function insetLines(h: Hunk): number {
   return 1 + n
 }
 
-/** The editor's runtime-arguments file (where proposed APIs are switched on), by app. */
-export function argvPath(appName: string, home: string): string {
-  const dir = /cursor/i.test(appName) ? '.cursor' : /insiders/i.test(appName) ? '.vscode-insiders' : '.vscode'
-  return home + '/' + dir + '/argv.json'
-}
-
-/**
- * argv.json with our extension added to "enable-proposed-api". The file is JSON with comments, so it's
- * edited as text: extend the existing list, or add the key before the last brace. Pure.
- */
-export function withProposedApi(text: string, id: string): string {
-  if (text.includes(`"${id}"`)) return text
-  const list = /("enable-proposed-api"\s*:\s*\[)([^\]]*)\]/.exec(text)
-  if (list) {
-    const inner = list[2]!.trim()
-    return text.replace(list[0], `${list[1]}${inner ? inner + ', ' : ''}"${id}"]`)
-  }
-  const body = text.trim() ? text : '{\n}\n'
-  const end = body.lastIndexOf('}')
-  const before = body.slice(0, end).replace(/\s*$/, '')
-  const needsComma =
-    /[}\]"\d\w]\s*$/.test(before.replace(/\/\/[^\n]*$/gm, '').trimEnd()) && !before.trimEnd().endsWith('{')
-  return before + (needsComma ? ',' : '') + `\n\t"enable-proposed-api": ["${id}"]\n` + body.slice(end)
-}
+// Shared with scripts/install.mjs, which switches rich mode on without the editor
+export { argvPath, withProposedApi } from '../../claude-plugin/hooks/lib/argv.js'

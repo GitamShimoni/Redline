@@ -97,7 +97,8 @@ export function hoverMarkdown(h: Hunk, uri: string, opts: { label?: string; why?
       ...(removed > shown.length ? ['  … ' + (removed - shown.length) + ' more'] : []),
       ...h.newLines.slice(0, HOVER_MAX_LINES).map((l) => '+ ' + stripEol(l)),
     ]
-    const fence = body.some((l) => l.includes('```')) ? '~~~~' : '```'
+    const ticks = body.flatMap((l) => l.match(/`{3,}/g) ?? [])
+    const fence = '`'.repeat(Math.max(3, ...ticks.map((t) => t.length + 1)))
     out.push('', fence + 'diff', ...body, fence)
   }
   return out.join('\n')
@@ -163,4 +164,42 @@ export function nextFile(keys: string[], current: string | undefined, dir: 1 | -
 export function fileLabel(keys: string[], current: string | undefined): string {
   const i = current === undefined ? -1 : keys.indexOf(current)
   return i >= 0 ? `File ${i + 1} of ${keys.length}` : `${keys.length} file${keys.length === 1 ? '' : 's'} to review`
+}
+
+/** Pending files to step through: paused worktrees are left out, except `current` (the one you're reviewing). */
+export function reviewable<T extends { root: string }>(files: T[], paused: ReadonlySet<string>, current?: string): T[] {
+  return files.filter((f) => !paused.has(f.root) || f.root === current)
+}
+
+/** Files waiting per worktree (not paused), in order, and how many worktrees with files waiting are paused. */
+export function waitingByRoot(
+  files: Array<{ root: string }>,
+  paused: ReadonlySet<string>,
+): { roots: Array<[string, number]>; paused: number } {
+  const counts = new Map<string, number>()
+  const off = new Set<string>()
+  for (const f of files)
+    if (paused.has(f.root)) off.add(f.root)
+    else counts.set(f.root, (counts.get(f.root) ?? 0) + 1)
+  return { roots: [...counts], paused: off.size }
+}
+
+/** The paused list (paused.json) as written: worktree paths; anything else is dropped. */
+export function parsePaused(text: string | null): string[] {
+  try {
+    const v: unknown = JSON.parse(text ?? '[]')
+    return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string'))] : []
+  } catch {
+    return []
+  }
+}
+
+/** The paused list with `roots` paused (on) or resumed (off). */
+export function withPaused(list: string[], roots: string[], on: boolean): string[] {
+  const out = new Set(list)
+  for (const r of roots) {
+    if (on) out.add(r)
+    else out.delete(r)
+  }
+  return [...out]
 }

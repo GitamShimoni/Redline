@@ -6,7 +6,10 @@ export function workspaceJson(entries) {
     folders: entries.map((e) => ({
       path: e.path,
       name:
-        paletteEntry(e.color).emoji + ' ' + (e.repoName ? e.repoName + '/' : '') + (e.name || e.path.split('/').pop()),
+        paletteEntry(e.color).emoji +
+        ' ' +
+        (e.repoName ? e.repoName + '/' : '') +
+        (e.name || e.path.split(/[\\/]/).pop()),
     })),
     settings: { 'redline.reviewWindow': true },
   }

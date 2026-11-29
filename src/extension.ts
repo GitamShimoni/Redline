@@ -15,14 +15,16 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const log = vscode.window.createOutputChannel('Redline')
   const store = new ReviewStore(log)
   const files = { scheme: 'file' }
+  const lenses = new Lenses(store)
   ctx.subscriptions.push(
     log,
     store,
+    lenses,
     new Decorator(store),
     new StatusBar(store),
     new ReviewBar(store),
     new UsageBar(store),
-    vscode.languages.registerCodeLensProvider([files, { scheme: 'redline-index' }], new Lenses(store)),
+    vscode.languages.registerCodeLensProvider([files, { scheme: 'redline-index' }], lenses),
     vscode.languages.registerHoverProvider(files, new Hovers(store)),
     vscode.workspace.registerTextDocumentContentProvider(IndexContent.scheme, new IndexContent(store)),
     vscode.window.onDidChangeActiveTextEditor((ed) => ed && store.scheduleDoc(ed.document)),

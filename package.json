@@ -2,7 +2,7 @@
   "name": "redline",
   "displayName": "Redline",
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
-  "version": "1.0.3",
+  "version": "1.0.6",
   "publisher": "gitam",
   "license": "UNLICENSED",
   "private": true,
@@ -69,8 +69,8 @@
         },
         "redline.sourceFolder": {
           "type": "string",
-          "default": "~/Documents/redline",
-          "description": "Folder with the Redline source: the Claude plugin and the newest .vsix are installed from here (Controls panel)."
+          "default": "",
+          "description": "Folder with the Redline source: the Claude plugin and the newest .vsix are installed from here (Controls panel). Leave it unset after `npm run setup`: the clone you ran it from is used."
         },
         "redline.accountUsage": {
           "type": "boolean",
@@ -388,6 +388,29 @@
         "command": "redline.gotoChange",
         "title": "Go to the next or previous change",
         "category": "Redline"
+      },
+      {
+        "command": "redline.pauseReview",
+        "title": "Pause this review",
+        "category": "Redline",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "redline.resumeReview",
+        "title": "Resume this review",
+        "category": "Redline",
+        "icon": "$(play)"
+      },
+      {
+        "command": "redline.chooseReviews",
+        "title": "Choose which reviews to go through (pause / resume)",
+        "category": "Redline",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "redline.continueReview",
+        "title": "Continue reviewing",
+        "category": "Redline"
       }
     ],
     "menus": {
@@ -490,11 +513,19 @@
         {
           "command": "redline.gotoChange",
           "when": "false"
+        },
+        {
+          "command": "redline.pauseReview",
+          "when": "false"
+        },
+        {
+          "command": "redline.resumeReview",
+          "when": "false"
         }
       ],
       "view/title": [
         {
-          "command": "redline.turnOff",
+          "command": "redline.newTask",
           "when": "view == redline.sessions",
           "group": "navigation@0"
         },
@@ -504,8 +535,23 @@
           "group": "navigation@1"
         },
         {
+          "command": "redline.chooseReviews",
+          "when": "view == redline.sessions && redline.hasPending",
+          "group": "navigation@2"
+        },
+        {
+          "command": "redline.turnOff",
+          "when": "view == redline.sessions",
+          "group": "navigation@7"
+        },
+        {
+          "command": "redline.focusControls",
+          "when": "view == redline.sessions",
+          "group": "navigation@8"
+        },
+        {
           "command": "redline.refreshSidebar",
-          "when": "view =~ /^redline\\./",
+          "when": "view == redline.sessions || view == redline.pullRequests || view == redline.worktrees",
           "group": "navigation@9"
         },
         {
@@ -514,19 +560,9 @@
           "group": "navigation@2"
         },
         {
-          "command": "redline.newTask",
-          "when": "view == redline.sessions",
-          "group": "navigation@0"
-        },
-        {
           "command": "redline.refreshHistory",
           "when": "view == redline.history",
           "group": "navigation@9"
-        },
-        {
-          "command": "redline.focusControls",
-          "when": "view == redline.sessions",
-          "group": "navigation@8"
         },
         {
           "command": "redline.refreshControls",
@@ -552,13 +588,23 @@
         },
         {
           "command": "redline.acceptNode",
-          "when": "view == redline.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
+          "when": "view == redline.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree|worktree-paused)$/",
           "group": "inline@1"
         },
         {
           "command": "redline.rejectNode",
-          "when": "view == redline.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree)$/",
+          "when": "view == redline.sessions && viewItem =~ /^(block|block-file|file|session|session-unknown|worktree|worktree-paused)$/",
           "group": "inline@2"
+        },
+        {
+          "command": "redline.pauseReview",
+          "when": "view == redline.sessions && viewItem == worktree",
+          "group": "inline@0"
+        },
+        {
+          "command": "redline.resumeReview",
+          "when": "view == redline.sessions && viewItem == worktree-paused",
+          "group": "inline@0"
         },
         {
           "command": "redline.startSession",
@@ -567,7 +613,7 @@
         },
         {
           "command": "redline.openPr",
-          "when": "view == redline.sessions && viewItem == worktree",
+          "when": "view == redline.sessions && viewItem =~ /^worktree(-paused)?$/",
           "group": "inline@4"
         },
         {
@@ -719,11 +765,12 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src test",
-    "format": "prettier --write src test claude-plugin",
-    "format:check": "prettier --check src test claude-plugin",
+    "format": "prettier --write src test claude-plugin scripts",
+    "format:check": "prettier --check src test claude-plugin scripts",
     "test": "vitest run",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
-    "package": "npm run build && vsce package --no-dependencies",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --skip-license",
+    "setup": "node scripts/install.mjs",
     "ship": "node scripts/ship.mjs"
   },
   "dependencies": {

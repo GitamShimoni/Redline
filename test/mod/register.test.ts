@@ -286,7 +286,7 @@ describe('the band above the prompt', () => {
     await press('Accept all')
     const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
     expect(Object.keys(JSON.parse(readFileSync(path.join(ir, 'baselines.json'), 'utf8')).files)).toHaveLength(1)
-    await press('Accept 1 file?')
+    await press('Confirm?')
     expect(Object.keys(JSON.parse(readFileSync(path.join(ir, 'baselines.json'), 'utf8')).files)).toHaveLength(0)
     const hist = readFileSync(path.join(ir, 'history.jsonl'), 'utf8')
       .trim()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
-import { argvPath, insetHtml, insetLines, withProposedApi } from '../../src/ui/insetModel'
+import { argvPath, bannerHtml, insetHtml, insetLines, withProposedApi } from '../../src/ui/insetModel'
 
 const L = (...xs: string[]) => xs.map((x) => x + '\n').join('')
 
@@ -69,6 +69,28 @@ describe('rich mode', () => {
     expect(withProposedApi('', 'gitam.redline')).toBe('{\n\t"enable-proposed-api": ["gitam.redline"]\n}\n')
     expect(withProposedApi('{\n}\n', 'a.b')).toBe('{\n\t"enable-proposed-api": ["a.b"]\n}\n')
   })
+  it('stays valid JSON when a value holds // or the file ends in a comment', () => {
+    const json = (t: string) => JSON.parse(t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''))
+    const url = withProposedApi('{\n\t"proxy-server": "http://proxy:8080"\n}\n', 'a.b')
+    expect(json(url)).toEqual({ 'proxy-server': 'http://proxy:8080', 'enable-proposed-api': ['a.b'] })
+    const tail = withProposedApi('{\n\t"x": 1 /* last */\n\t// done\n}\n', 'a.b')
+    expect(json(tail)).toEqual({ x: 1, 'enable-proposed-api': ['a.b'] })
+    expect(json(withProposedApi('{\n\t"x": 1,\n\t// note\n}\n', 'a.b')).x).toBe(1)
+    // Commented-out enable-proposed-api or extension id must not fool the editor
+    const commented = '{\n\t// "enable-proposed-api": ["gitam.redline"]\n\t"enable-crash-reporter": true\n}\n'
+    expect(json(withProposedApi(commented, 'gitam.redline'))['enable-proposed-api']).toEqual(['gitam.redline'])
+    // Existing array with trailing comma stays valid JSON
+    const trailing = '{\n\t"enable-proposed-api": ["x.y",]\n}\n'
+    expect(withProposedApi(trailing, 'gitam.redline')).toContain('"x.y", "gitam.redline"')
+  })
+  it('uses a CSP script nonce instead of unsafe-inline', () => {
+    const [h] = computeHunks(L('a'), L('b'))
+    const html = insetHtml(h!, { label: 'wt', rgb: [1, 2, 3], mac: true, cspSource: '' })
+    expect(html).not.toContain("script-src 'unsafe-inline'")
+    const m = /script-src 'nonce-([^']+)'/.exec(html)
+    expect(m).not.toBeNull()
+    expect(html).toContain(`<script nonce="${m![1]}">`)
+  })
 })
 
 describe('controls', () => {
@@ -92,5 +114,27 @@ describe('controls', () => {
       fiveHourResetsAt: 1770415200,
       sevenDayResetsAt: null,
     })
+  })
+})
+
+describe('continue banner', () => {
+  it('lists waiting reviews with open and pause, a continue button, and the paused count', () => {
+    const html = bannerHtml(
+      [
+        { root: '/wt/"a"', label: '🟦 <a>', rgb: [1, 2, 3], files: 3 },
+        { root: '/wt/b', label: '🟩 b', rgb: [4, 5, 6], files: 1 },
+      ],
+      { cspSource: '', paused: 2 },
+    )
+    expect(html).toContain('data-cmd="continue"')
+    expect(html).toContain('>&lt;a&gt; · 3 files')
+    expect(html).toContain('>b · 1 file<')
+    expect(html).toContain('data-cmd="pause" data-root="/wt/&quot;a&quot;"')
+    expect(html).toContain('2 paused reviews')
+    expect(html).not.toContain('<a>')
+  })
+  it('has no paused button when nothing is paused', () => {
+    const html = bannerHtml([{ root: '/wt/b', label: 'b', rgb: [1, 2, 3], files: 1 }], { cspSource: '', paused: 0 })
+    expect(html).not.toContain('data-cmd="choose"')
   })
 })

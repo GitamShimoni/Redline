@@ -61,14 +61,38 @@ describe('band', () => {
     expect(open.some((n) => n.type === 'Text' && String(n.props.children).includes('Figma'))).toBe(true)
     const closed = all(bandView(ui, { ...base, open: false, confirming: true }, act) as El)
     expect(closed.some((n) => n.type === 'Text' && String(n.props.children).includes('Figma'))).toBe(false)
-    expect(closed.filter((n) => n.type === 'Button').map((n) => n.props.label)).toEqual([
-      'Review',
-      'Accept 4 files?',
-      '▸',
-    ])
+    expect(closed.filter((n) => n.type === 'Button').map((n) => n.props.label)).toEqual(['Review', 'Confirm?', '▸'])
     const term = all(bandView(ui, { ...base, desktop: false }, act) as El)
     expect(term.some((n) => n.type === 'Svg')).toBe(false)
     expect(term.filter((n) => n.type === 'Button').every((n) => n.props.plain)).toBe(true)
+  })
+  it('narrow screens: groups actions together, truncates long worktree pills, caps pill count, sets minWidth: 0', () => {
+    const many = [
+      { name: 'pr-review-comment-2c3deb-very-long', files: 2, rgb: [245, 140, 30], emoji: '🟧' },
+      { name: 'alpha', files: 1, rgb: [1, 2, 3], emoji: '🟦' },
+      { name: 'beta', files: 3, rgb: [4, 5, 6], emoji: '🟩' },
+      { name: 'gamma', files: 4, rgb: [7, 8, 9], emoji: '🟪' },
+      { name: 'delta', files: 5, rgb: [10, 11, 12], emoji: '🟨' },
+    ]
+    const tree = bandView(ui, { ...base, worktrees: many }, act) as El
+    const nodes = all(tree)
+    expect(tree.props.minWidth).toBe(0)
+    // Actions are grouped inside a non-shrinking rl-actions box so Review and Accept all never split across rows
+    const actions = nodes.find((n) => n.props.key === 'rl-actions')
+    expect(actions).toBeDefined()
+    expect(actions?.props.flexShrink).toBe(0)
+    // Pills sit in their own rl-meta row, capped to 3 + "+2 more"
+    const meta = nodes.find((n) => n.props.key === 'rl-meta')
+    expect(meta).toBeDefined()
+    const pills = all(meta!).filter((n) => n.type === 'Svg')
+    expect(pills).toHaveLength(4) // 3 worktrees + 1 "+2 more"
+    expect(pills[0]!.props.width).toBeLessThanOrEqual(200)
+    expect(pills[0]!.props.height).toBe(24)
+    expect(String(pills[0]!.props.source)).toContain('… 2')
+    expect(pills[3]!.props.alt).toBe('+2 more')
+    // All keys are unique
+    const keys = nodes.map((n) => n.props.key).filter(Boolean)
+    expect(new Set(keys).size).toBe(keys.length)
   })
   it('summaries are one sentence', () => {
     expect(summaryOf('I moved the **S3 upload** into a helper. Then I added tests.\n\n```js\nx\n```')).toBe(
@@ -77,12 +101,19 @@ describe('band', () => {
     expect(summaryOf('x'.repeat(300)).length).toBe(160)
     expect(summaryOf('')).toBe('')
   })
-  it('pictures: user SVG sized, PNG wrapped, junk refused, pills escaped', () => {
-    const s = avatarSource('svg', '<?xml version="1.0"?><svg width="10" height="20"><script>x</script><rect/></svg>')!
-    expect(s.startsWith('<svg width="30" height="30"')).toBe(true)
+  it('pictures: user SVG sized and sanitized, PNG wrapped, junk refused, pills escaped', () => {
+    const s = avatarSource(
+      'svg',
+      '<?xml version="1.0"?><svg width="10" height="20" onload="alert(1)"><scr<script></script>ipt>x</script><foreignObject>bad</foreignObject><a href="javascript:alert(1)"><rect/></a><image href="https://evil.test/x.png"/></svg>',
+    )!
+    expect(s.startsWith('<svg width="22" height="22"')).toBe(true)
     expect(s).toContain('xmlns="http://www.w3.org/2000/svg"')
     expect(s).toContain('viewBox="0 0 10 20"')
     expect(s).not.toContain('script')
+    expect(s).not.toContain('onload')
+    expect(s).not.toContain('foreignObject')
+    expect(s).not.toContain('javascript:')
+    expect(s).not.toContain('https://evil.test')
     expect(avatarSource('png', 'iVBORw0KGgo=\n')).toContain('data:image/png;base64,iVBORw0KGgo=')
     expect(avatarSource('png', 'not base64!')).toBeNull()
     expect(avatarSource('svg', 'hello')).toBeNull()

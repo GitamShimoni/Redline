@@ -66,6 +66,10 @@ class Tree implements vscode.TreeDataProvider<Node> {
       it.command = { command: n.command.command, title: n.command.title ?? n.label, arguments: n.command.args }
     return it
   }
+
+  dispose(): void {
+    this.emitter.dispose()
+  }
 }
 
 /** The Review sidebar: Sessions, Pull requests (→ main / → staging), Worktrees with Clean up. */
@@ -81,6 +85,7 @@ export class Sidebar implements vscode.Disposable {
   private repoData: Array<{ repo: string; name: string; list: PrList; rows: WorktreeRow[] }> = []
   private ghTimer: NodeJS.Timeout | undefined
   private loading: Promise<void> | null = null
+  private disposed = false
 
   constructor(
     private store: ReviewStore,
@@ -136,6 +141,7 @@ export class Sidebar implements vscode.Disposable {
         root,
         repoName: this.store.entry(root)?.repoName ?? path.basename(root),
         label: this.store.labelOf(root),
+        paused: this.store.isPaused(root),
       }))
     const now = Date.now()
     const sessions = this.store.sessions.map((b) => ({
@@ -215,7 +221,7 @@ export class Sidebar implements vscode.Disposable {
       failed = true
       this.log.appendLine('Sidebar: ' + String(err))
     } finally {
-      this.ghTimer = setTimeout(() => void this.load(), failed ? GH_BACKOFF_MS : GH_MS)
+      if (!this.disposed) this.ghTimer = setTimeout(() => void this.load(), failed ? GH_BACKOFF_MS : GH_MS)
     }
   }
 
@@ -354,7 +360,12 @@ export class Sidebar implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.disposed = true
+    clearTimeout(this.drawTimer)
     clearTimeout(this.ghTimer)
+    this.sessions.dispose()
+    this.prs.dispose()
+    this.worktrees.dispose()
     for (const d of this.subs) d.dispose()
   }
 }

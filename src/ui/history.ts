@@ -50,6 +50,9 @@ class HistoryTree implements vscode.TreeDataProvider<Node> {
     if (n.command) it.command = { command: n.command.command, title: n.label, arguments: n.command.args }
     return it
   }
+  dispose(): void {
+    this.emitter.dispose()
+  }
 }
 
 export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore, log: vscode.OutputChannel): void {
@@ -97,7 +100,7 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
   }
 
   const view = vscode.window.createTreeView('redline.history', { treeDataProvider: tree })
-  ctx.subscriptions.push(view, store.onDidChange(schedule))
+  ctx.subscriptions.push(view, tree, { dispose: () => clearTimeout(timer) }, store.onDidChange(schedule))
   void draw()
 
   const reg = (id: string, fn: (...args: unknown[]) => unknown) =>
@@ -118,14 +121,20 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     if (text === null) {
       const edit = new vscode.WorkspaceEdit()
       edit.deleteFile(uri, { ignoreIfNotExists: true })
-      await vscode.workspace.applyEdit(edit)
+      if (!(await vscode.workspace.applyEdit(edit)))
+        throw new Error('The editor refused to delete ' + path.basename(file))
       return
     }
-    const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString())
-    if (!doc) return void (await fs.writeFile(file, text))
+    const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file)
+    if (!doc) {
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, text)
+      return
+    }
     const edit = new vscode.WorkspaceEdit()
     edit.replace(uri, new vscode.Range(new vscode.Position(0, 0), doc.lineAt(doc.lineCount - 1).range.end), text)
-    await vscode.workspace.applyEdit(edit)
+    if (!(await vscode.workspace.applyEdit(edit)))
+      throw new Error('The editor refused to restore ' + path.basename(file))
     await doc.save()
   }
 
@@ -139,21 +148,28 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     const id = arg && typeof arg === 'object' && 'id' in arg ? String((arg as Node).id).replace(/^h:/, '') : ''
     const r = rows.find((x) => x.id === id)
     if (!r || r.undone) return
-    const bl = (await model.baselines(r.root))!
+    const bl = await model.baselines(r.root)
+    if (!bl) return void vscode.window.showWarningMessage('Redline: that repository is no longer open.')
     const before = await beforeText(r.irDir, r)
+    if (before === undefined)
+      return void vscode.window.showWarningMessage(
+        `Redline: cannot undo ${path.basename(r.rel)} because its saved history snapshot is missing.`,
+      )
     if (r.action === 'accept') {
       // The change is up for review again: the baseline goes back to what it was before the accept
       const accepted = await bl.text(r.file)
       await bl.set(r.file, before)
       // If the accept was also staged in git, unstage it the same way (only when git still has exactly that)
       try {
-        const git = model.git(r.root)!
-        const idx = await git.readIndex(r.rel)
-        const staged = idx && !idx.binary && !idx.conflict ? idx.text : null
-        const now = accepted === undefined ? await readNow(r.file) : accepted
-        if (staged !== null && staged === now) {
-          if (before === null) await git.removeFromIndex(r.rel)
-          else await git.writeIndex(r.rel, before, idx?.mode)
+        const git = model.git(r.root)
+        if (git) {
+          const idx = await git.readIndex(r.rel)
+          const staged = idx && !idx.binary && !idx.conflict ? idx.text : null
+          const now = accepted === undefined ? await readNow(r.file) : accepted
+          if (staged !== null && staged === now) {
+            if (before === null) await git.removeFromIndex(r.rel)
+            else await git.writeIndex(r.rel, before, idx?.mode)
+          }
         }
       } catch (err) {
         log.appendLine('Undo: unstaging ' + r.rel + ': ' + String(err))
@@ -210,8 +226,12 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     const raw = await vscode.window.showInputBox({
       prompt: `New task in ${path.basename(repo)}: Claude starts in its own worktree (.claude/worktrees/<name>)`,
       placeHolder: 'short name, e.g. fix-login',
-      validateInput: (v) =>
-        /^[A-Za-z0-9._-]*$/.test(v.trim().replace(/\s+/g, '-')) ? undefined : 'Letters, digits, - _ . only',
+      validateInput: (v) => {
+        const s = v.trim().replace(/\s+/g, '-')
+        if (!s) return undefined
+        if (s.startsWith('-')) return 'Name cannot start with -'
+        return /^[A-Za-z0-9._-]+$/.test(s) ? undefined : 'Letters, digits, - _ . only'
+      },
     })
     if (raw === undefined) return
     const name = raw.trim().replace(/\s+/g, '-')

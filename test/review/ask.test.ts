@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ask, buildAskPrompt } from '../../src/review/ask'
+
+// runTool adds the usual install folders back to PATH, so a missing `claude` is simulated here
+vi.mock('../../src/review/files', async (orig) => ({
+  ...(await orig<typeof import('../../src/review/files')>()),
+  runTool: async () => ({ code: -1, stdout: '', stderr: 'spawn claude ENOENT', missing: true }),
+}))
 
 describe('ask', () => {
   it('prompt holds file, lines, diff, why, history and the question', () => {
