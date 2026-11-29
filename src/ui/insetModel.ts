@@ -65,8 +65,8 @@ export function insetHtml(
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
   /* Cursor-style: quiet chrome, one filled action, shortcuts shown in place. Theme colors only, so every theme fits.
-     Actions sit on the right, Cursor's order. The block is as wide as the editor including the minimap, so the right
-     edge keeps clear of it (reserveRight); the worktree name on the left shrinks first when space runs out. */
+     Everything packs left after the worktree name (Reject, then Accept, last): the block is as wide as the editor
+     including the minimap, so nothing is pushed to its right edge. The name shrinks first when space runs out. */
   :root {
     --fg: var(--vscode-foreground);
     --muted: var(--vscode-descriptionForeground);
@@ -84,7 +84,6 @@ export function insetHtml(
   .bar { display: flex; align-items: center; gap: 4px; padding: 0 ${(opts.reserveRight ?? 0) + 6}px 0 6px; white-space: nowrap;
          font-family: var(--vscode-font-family); font-size: 11px; color: var(--muted); }
   .bar > * { flex: none; }
-  .spacer { flex: 1 1 0; }
   .who { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: ${color}; flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, ${color} 25%, transparent); }
   .who .name { font-weight: 500; color: var(--fg); opacity: .85; }
@@ -124,7 +123,6 @@ export function insetHtml(
   <span class="who" title="${esc(plainLabel(opts.label))}"><span class="dot"></span><span class="name">${esc(plainLabel(opts.label))}</span>${opts.position ? `<span class="position">· ${esc(opts.position)}</span>` : ''}${opts.note ? `<span>· ${esc(opts.note)}</span>` : ''}</span>
   ${opts.risk && opts.risk !== 'low' ? `<span class="tag ${esc(opts.risk)}">${opts.risk === 'high' ? 'High risk' : 'Medium risk'}</span>` : ''}
   ${(opts.flags ?? []).map((f) => `<span class="tag flag">${esc(f)}</span>`).join('')}
-  <span class="spacer"></span>
   ${changeNav ? stepper('prevChange', 'nextChange', opts.nav!.change, 'change', [ICON.up, ICON.down]) : ''}
   ${fileNav ? stepper('prevFile', 'nextFile', opts.nav!.file, 'file to review', [ICON.left, ICON.right]) : ''}
   ${opts.wholeFile ? '' : '<button class="text" data-cmd="ask" title="Ask Claude about this change">Ask</button><button class="text" data-cmd="why" title="Why Claude made this change">Why</button>'}
