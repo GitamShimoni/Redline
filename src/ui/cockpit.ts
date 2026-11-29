@@ -102,6 +102,7 @@ export function registerCockpit(
       // Review panel rows: s:<root>:<session>, w:<root>
       if (id.startsWith('s:')) return id.slice(2, id.lastIndexOf(':'))
       if (id.startsWith('w:')) return id.slice(2)
+      if (id.startsWith('pr:')) return id.slice(3)
     }
     const ed = vscode.window.activeTextEditor
     const here = ed && model.locate(ed.document.uri.fsPath)?.root
@@ -152,10 +153,24 @@ export function registerCockpit(
     }),
   )
 
+  // Drops a worktree from the Review panel for good: the marker AND its baselines (a worktree with baselines left
+  // stays active, so turning the marker off alone never removed it). Files and git stay as they are.
   reg('redline.removeFromReview', async (arg) => {
     const root = await rootFor(arg, false)
     if (!root) return
-    await model.git(root)?.setActive(false)
+    const left = model.pendingFiles().filter((f) => f.root === root).length
+    if (left) {
+      const ok = await vscode.window.showWarningMessage(
+        `Remove ${store.labelOf(root)} from review?`,
+        {
+          modal: true,
+          detail: `${left} file${left === 1 ? ' is' : 's are'} still unreviewed. They stay exactly as they are on disk, but Redline forgets what they looked like before Claude, so you can't reject those changes from here anymore. Claude's next edit there brings the worktree back.`,
+        },
+        'Remove',
+      )
+      if (ok !== 'Remove') return
+    }
+    await model.stop(root)
     await updateRegistry((r) => removeWorktree(r, root))
     await store.refreshRepo(root)
     await store.refreshShared()

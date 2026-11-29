@@ -617,6 +617,11 @@
           "group": "inline@4"
         },
         {
+          "command": "redline.removeFromReview",
+          "when": "view == redline.sessions && viewItem =~ /^(worktree(-paused)?|ready)$/",
+          "group": "inline@5"
+        },
+        {
           "command": "redline.undoHistory",
           "when": "view == redline.history && viewItem == history",
           "group": "inline@1"
