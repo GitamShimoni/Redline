@@ -113,7 +113,7 @@ export class Decorator implements vscode.Disposable {
   }
 }
 
-/** 🟦 be-kling4 · ✅ Accept · ❌ Reject · 💬 Ask · ⌄ N removed · ⧉ Diff above every change. */
+/** 🟦 be-kling4 · ✓ Accept · ✕ Reject · Ask · Why · ⌄ N removed · Diff above every change (codicons). */
 export class Lenses implements vscode.CodeLensProvider {
   private emitter = new vscode.EventEmitter<void>()
   readonly onDidChangeCodeLenses = this.emitter.event
@@ -134,12 +134,12 @@ export class Lenses implements vscode.CodeLensProvider {
           command: 'redline.list',
         }),
         new vscode.CodeLens(range, {
-          title: '✅ Accept (keep deleted)',
+          title: '$(check) Accept (keep deleted)',
           command: 'redline.acceptFile',
           arguments: [fileUri],
         }),
         new vscode.CodeLens(range, {
-          title: '❌ Reject (restore)',
+          title: '$(close) Reject (restore)',
           command: 'redline.rejectFile',
           arguments: [fileUri],
         }),
@@ -159,8 +159,8 @@ export class Lenses implements vscode.CodeLensProvider {
         new vscode.CodeLens(range, { title, command, arguments: args })
       return [
         lens(label + ' · ' + note, 'redline.list', []),
-        lens('✅ Accept file', 'redline.acceptFile', [uri]),
-        lens('❌ Reject file', 'redline.rejectFile', [uri]),
+        lens('$(check) Accept file', 'redline.acceptFile', [uri]),
+        lens('$(close) Reject file', 'redline.rejectFile', [uri]),
       ]
     }
     return rev.hunks.flatMap((h) => {
@@ -171,12 +171,12 @@ export class Lenses implements vscode.CodeLensProvider {
         new vscode.CodeLens(range, { title, command, arguments: args })
       return [
         lens(label, 'redline.list', []),
-        lens('✅ Accept', 'redline.acceptHunk', [uri, h.id]),
-        lens('❌ Reject', 'redline.rejectHunk', [uri, h.id]),
-        lens('💬 Ask', 'redline.ask', [uri, h.id]),
-        lens('ⓘ Why', 'redline.why', [uri, h.id]),
-        ...(removed ? [lens(`⌄ ${h.oldLines.length} removed`, 'redline.showInline', [uri, h.id])] : []),
-        lens('⧉ Diff', 'redline.fullDiff', [uri]),
+        lens('$(check) Accept', 'redline.acceptHunk', [uri, h.id]),
+        lens('$(close) Reject', 'redline.rejectHunk', [uri, h.id]),
+        lens('$(comment-discussion) Ask', 'redline.ask', [uri, h.id]),
+        lens('$(info) Why', 'redline.why', [uri, h.id]),
+        ...(removed ? [lens(`$(chevron-down) ${h.oldLines.length} removed`, 'redline.showInline', [uri, h.id])] : []),
+        lens('$(diff) Diff', 'redline.fullDiff', [uri]),
       ]
     })
   }
@@ -184,7 +184,7 @@ export class Lenses implements vscode.CodeLensProvider {
 
 /**
  * The review bar at the bottom right. While anything is pending:
- * 🟦 be-kling4 · ‹ File 2 of 3 ›   and when this file has changes:   ↑ Change 2 of 5 ↓   ❌ Reject file   ✅ Accept file
+ * 🟦 be-kling4 · ‹ File 2 of 3 ›   and when this file has changes:   ↑ Change 2 of 5 ↓   ✕ Reject file   ✓ Accept file
  * When this worktree has nothing left and something accepted:  🟦 be-kling4 · ✓ all accepted   Open PR
  */
 export class ReviewBar implements vscode.Disposable {
@@ -195,8 +195,8 @@ export class ReviewBar implements vscode.Disposable {
     { text: '$(arrow-up)', tooltip: 'Previous change (⌥[)', command: 'redline.prev' },
     { text: '', tooltip: 'Change at the cursor', command: undefined },
     { text: '$(arrow-down)', tooltip: 'Next change (⌥])', command: 'redline.next' },
-    { text: '❌ Reject file', tooltip: 'Reject every change in this file', command: 'redline.rejectFile' },
-    { text: '✅ Accept file', tooltip: 'Accept every change in this file', command: 'redline.acceptFile' },
+    { text: '$(close) Reject file', tooltip: 'Reject every change in this file', command: 'redline.rejectFile' },
+    { text: '$(check) Accept file', tooltip: 'Accept every change in this file', command: 'redline.acceptFile' },
     {
       text: '$(git-pull-request) Open PR',
       tooltip: 'Everything here is accepted: open a PR',
@@ -253,7 +253,7 @@ export class ReviewBar implements vscode.Disposable {
     }
     this.items[8]!.text = '$(git-pull-request) Open PR'
     if (root && !rootPending && this.staged.get(root)) {
-      this.items[1]!.text = label + '✓ all accepted'
+      this.items[1]!.text = label + '$(pass-filled) all accepted'
       show(true, 1, 1)
       show(false, 0, 0)
       show(false, 2, 7)

@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import type { Hunk } from '../core/hunks'
 import { acceptFile, acceptHunk, rejectFile, rejectHunk, type Ctx } from '../review/actions'
 import type { FileReview, RepoFile } from '../review/model'
+import { SerialQueue } from '../review/queue'
 import type { Doc, Outcome } from '../review/types'
 import { IndexContent } from './editorUi'
 import { anchorLine, nextFile, nextTarget, type NavFile } from './plan'
@@ -396,15 +397,16 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     qp.show()
   }
 
-  const acceptAll = async () => {
-    const files = model.pendingFiles().filter((f) => f.status !== 'conflict')
-    for (const f of files) {
-      const uri = vscode.Uri.file(f.fsPath)
-      const writer = await store.writerOf(f.root, f.fsPath, [])
-      await acceptFile(await ctxFor(f.root, f.fsPath, f.rel, writer), await currentText(uri))
-    }
-    for (const r of new Set(files.map((f) => f.root))) await refreshAfter(r)
-  }
+  const acceptAll = () =>
+    store.quietly(async () => {
+      const files = model.pendingFiles().filter((f) => f.status !== 'conflict')
+      for (const f of files) {
+        const uri = vscode.Uri.file(f.fsPath)
+        const writer = await store.writerOf(f.root, f.fsPath, [])
+        await acceptFile(await ctxFor(f.root, f.fsPath, f.rel, writer), await currentText(uri))
+      }
+      for (const r of new Set(files.map((f) => f.root))) await refreshAfter(r)
+    })
 
   const rejectAll = async () => {
     const files = model.pendingFiles().filter((f) => f.status !== 'conflict')
@@ -418,7 +420,9 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       'Reject all',
     )
     if (ok !== 'Reject all') return
-    for (const f of files) await doRejectFile(f, true)
+    await store.quietly(async () => {
+      for (const f of files) await doRejectFile(f, true)
+    })
   }
 
   const fullDiff = async (arg?: unknown) => {
@@ -453,11 +457,24 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     }
   }
 
+  // Accepts and rejects run one at a time: each reads the baseline (or the document), decides, then writes.
+  // None of these calls another of them through executeCommand, or it would wait for itself.
+  const actions = new SerialQueue()
+  const SERIAL = new Set([
+    'redline.acceptHunk',
+    'redline.rejectHunk',
+    'redline.acceptFile',
+    'redline.rejectFile',
+    'redline.acceptAll',
+    'redline.rejectAll',
+  ])
+
   const reg = (id: string, fn: (...args: unknown[]) => unknown) =>
     ctx.subscriptions.push(
       vscode.commands.registerCommand(id, async (...args: unknown[]) => {
         try {
-          await fn(...args)
+          if (SERIAL.has(id)) await actions.run(async () => fn(...args))
+          else await fn(...args)
         } catch (err) {
           log.appendLine(id + ': ' + String(err))
           void vscode.window.showErrorMessage('Redline: ' + (err instanceof Error ? err.message : String(err)))

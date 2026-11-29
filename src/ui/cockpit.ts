@@ -314,17 +314,20 @@ export function registerCockpit(
       )
       if (go !== 'Reject') return
     }
-    for (const b of blocks) {
-      const uri = vscode.Uri.file(b.fsPath)
-      if (b.hunk)
-        await vscode.commands.executeCommand(
-          accept ? 'redline.acceptHunk' : 'redline.rejectHunk',
-          uri.toString(),
-          b.hunk.id,
-          { quiet: true },
-        )
-      else await vscode.commands.executeCommand(accept ? 'redline.acceptFile' : 'redline.rejectFile', uri)
-    }
+    // One redraw at the end: everything under the row drops out at once
+    await store.quietly(async () => {
+      for (const b of blocks) {
+        const uri = vscode.Uri.file(b.fsPath)
+        if (b.hunk)
+          await vscode.commands.executeCommand(
+            accept ? 'redline.acceptHunk' : 'redline.rejectHunk',
+            uri.toString(),
+            b.hunk.id,
+            { quiet: true },
+          )
+        else await vscode.commands.executeCommand(accept ? 'redline.acceptFile' : 'redline.rejectFile', uri)
+      }
+    })
   }
   reg('redline.acceptNode', (n) => bulk(n, true))
   reg('redline.rejectNode', (n) => bulk(n, false))

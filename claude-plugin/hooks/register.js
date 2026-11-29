@@ -139,6 +139,9 @@ async function setOff($, off) {
 
 /** Git facts about the worktree a directory is in, cached by root. Null outside git. */
 async function worktreeOf($, dir) {
+  // A worktree root asked again (every poll and redraw): no git process
+  const known = S.wts.get(dir)
+  if (known) return known
   const out = await run($, [
     'git',
     '-C',
@@ -485,12 +488,16 @@ async function turnSnapshot($) {
   for (const root of roots) {
     const tree = ((await run($, ['git', '-C', root, 'write-tree'])) || '').trim()
     const status = (await run($, ['git', '-C', root, 'status', '--porcelain', '-z', '-uall'])) || ''
+    const all = statusPaths(status)
     const dirty = new Map()
-    for (const rel of statusPaths(status).slice(0, 300)) {
+    for (const rel of all.slice(0, 300)) {
       const text = await readFile($, root + '/' + rel)
       if (text === null || reviewableText(text)) dirty.set(rel, text)
     }
-    S.turn.repos.set(root, { tree, dirty })
+    // Uncommitted at turn start but not read (past the first 300, or binary): their old text is unknown, so a
+    // shell command touching them can't be told apart from your own work. They're left out, never guessed.
+    const unknown = new Set(all.filter((rel) => !dirty.has(rel)))
+    S.turn.repos.set(root, { tree, dirty, unknown })
   }
 }
 
@@ -520,7 +527,7 @@ async function absorbShellChanges($) {
     let changed = 0
     for (const rel of paths) {
       const file = root + '/' + rel
-      if (manifest.files[file]) continue
+      if (manifest.files[file] || start.unknown.has(rel)) continue
       const before = start.dirty.has(rel)
         ? start.dirty.get(rel)
         : start.tree
@@ -580,7 +587,7 @@ async function runCommand($, e) {
     if (!wt) return { text: 'Not in a git repository.' }
     await reviewHere($, wt.root)
     return {
-      text: `Review is on in ${basename(wt.root)}. Every uncommitted change there is up for review in your editor.`,
+      text: `Review is on in ${basename(wt.root)}. Changes Claude makes there from now on are up for review in your editor.`,
     }
   }
   await refresh($)

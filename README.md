@@ -17,6 +17,7 @@ Redline is two parts that work together:
 
 ## Install
 
+0. Get the Redline folder: copy or clone it to `~/Documents/redline` (or anywhere, then set `redline.sourceFolder` to it). Controls installs the Claude plugin from there. If there's no `redline-<version>.vsix` in it yet, build one: `npm ci && npm run package`.
 1. In VS Code or Cursor: Extensions → `⋯` → **Install from VSIX…** → pick `redline-<version>.vsix`. In Cursor, quit (Cmd+Q) and reopen afterwards.
 2. Open the **Redline** sidebar → **Controls** → click **Claude plugin** to install it (it runs the `claude plugin` commands in a terminal). In open Claude sessions, type `/reload-plugins`.
 3. In Controls, turn on **Rich mode** (Cursor-style blocks with real buttons; one restart) and **Claude usage**.

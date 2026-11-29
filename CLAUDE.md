@@ -18,6 +18,10 @@ npm run package    # .vsix (install: code --install-extension redline-*.vsix; Cu
 
 Debug in VS Code: open this folder, F5 ("Run Extension" with `--extensionDevelopmentPath=${workspaceFolder}`), after `npm run build` or `npm run watch`.
 
+## Shipping: `~/Documents/redline` is the single source of truth
+
+Worktrees and agents never hand out a build of their own. When work is done and the user has asked to commit it, run `npm run ship` from the worktree: it merges the branch into `main` at `~/Documents/redline`, runs the checks, bumps the patch version (and the Claude plugin's when `claude-plugin/` changed), commits that, and builds the `.vsix` there. Controls installs from that folder. It stops, changing nothing, if this worktree or that checkout has uncommitted work, or if the merge conflicts (then merge `main` into the branch, resolve, commit, ship again). Don't bump versions by hand.
+
 ## Layers (dependencies point down only)
 
 - `src/core/` — pure text/hunk logic. Lines keep their terminators so joins are byte-exact. **No `vscode` import** (ESLint enforces).

@@ -25,7 +25,7 @@ describe('rich mode', () => {
       wholeFile: true,
     })
     expect(html).toContain('New empty file')
-    expect(html).toContain('✓ Accept file')
+    expect(html).toContain('Accept file')
     expect(html).not.toContain('data-cmd="ask"')
     expect(insetLines(h)).toBe(1)
   })

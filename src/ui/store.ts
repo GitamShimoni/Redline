@@ -363,6 +363,7 @@ export class ReviewStore implements vscode.Disposable {
 
   async refreshRepo(root: string): Promise<void> {
     if (!enabled()) return
+    this.model.maxBytes = config().get<number>('maxFileSizeKB', 1024) * 1024
     void this.watchBaselines(root)
     await this.model.refreshRepo(root)
     await Promise.all(
@@ -396,7 +397,30 @@ export class ReviewStore implements vscode.Disposable {
    * active editor as last time redraw nothing. Every redraw rebuilds the Accept / Reject rows, so firing
    * on no-op refreshes would make them flicker and miss clicks.
    */
+  private holds = 0
+  private heldFire = false
+
+  /**
+   * Runs a batch (Accept all, Reject all, a whole panel row) without redrawing in between: every change drops
+   * out at once when it ends, instead of one by one.
+   */
+  async quietly<T>(fn: () => Promise<T>): Promise<T> {
+    this.holds++
+    try {
+      return await fn()
+    } finally {
+      if (--this.holds === 0 && this.heldFire) {
+        this.heldFire = false
+        this.fire()
+      }
+    }
+  }
+
   private fire(): void {
+    if (this.holds) {
+      this.heldFire = true
+      return
+    }
     const ed = vscode.window.activeTextEditor
     const rev = ed && this.review(ed.document.uri)
     const signature = changeSignature(

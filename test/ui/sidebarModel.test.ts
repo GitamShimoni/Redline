@@ -45,7 +45,7 @@ describe('sidebar trees', () => {
     ])
     expect(t[0]!.description).toBe('1 file · ctx 61% · idle')
     expect(t[0]!.children![0]!.description).toBe('+2 −1')
-    expect(t[0]!.children![1]!.label).toContain('✅ 3')
+    expect(t[0]!.children![1]!.label).toContain('3 accepted')
     expect(sessionsTree([])[0]!.label).toBe('No worktree under review')
   })
   it('worktrees show status and how many can be cleaned', () => {

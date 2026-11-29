@@ -44,7 +44,7 @@ export function sessionsTree(items: SessionInput[]): Node[] {
     if (s.ctx != null) bits.push(`ctx ${Math.round(s.ctx)}%`)
     if (s.state !== 'none') bits.push(s.state)
     const st = s.stats
-    const statLine = `✅ ${st.accepted ?? 0} · ❌ ${st.rejected ?? 0} · 💬 ${st.asked ?? 0} · 🔧 ${st.fixed ?? 0} · PRs ${st.prs ?? 0}`
+    const statLine = `${st.accepted ?? 0} accepted · ${st.rejected ?? 0} rejected · ${st.asked ?? 0} asked · ${st.fixed ?? 0} fixed · ${st.prs ?? 0} PRs`
     return {
       id: 's:' + s.root,
       label: s.label,

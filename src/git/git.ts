@@ -178,10 +178,21 @@ export class GitRaw {
     return [...out.values()].sort((x, y) => (x.rel < y.rel ? -1 : x.rel > y.rel ? 1 : 0))
   }
 
-  /** The marker that says "review is on in this repo": inside .git, so never committed. */
-  async markerPath(): Promise<string> {
-    const p = (await this.run(['rev-parse', '--git-path', 'inline-review/active'])).toString('utf8').trim()
-    return path.resolve(this.root, p)
+  private marker?: Promise<string>
+
+  /**
+   * The marker that says "review is on in this repo": inside .git, so never committed. Asked of git once per
+   * repository (it never moves), not on every refresh; a failure is retried next time.
+   */
+  markerPath(): Promise<string> {
+    this.marker ??= this.run(['rev-parse', '--git-path', 'inline-review/active']).then(
+      (out) => path.resolve(this.root, out.toString('utf8').trim()),
+      (err: unknown) => {
+        this.marker = undefined
+        throw err
+      },
+    )
+    return this.marker
   }
 
   /** True when the index differs from HEAD (something accepted and not yet committed). */

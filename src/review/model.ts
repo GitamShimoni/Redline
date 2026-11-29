@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { computeHunks, type Hunk } from '../core/hunks'
+import { splitLines } from '../core/text'
 import { Git, type PendingStatus } from '../git/git'
 import { Baselines } from './baselines'
 
@@ -95,6 +96,8 @@ export class ReviewModel {
    */
   /** Set by the editor: true for a file whose clean baseline must stay (it's open, so undo is possible). */
   keepSettled: (fsPath: string) => boolean = () => false
+  /** Set by the editor (redline.maxFileSizeKB): larger files are listed without line counts. */
+  maxBytes = Infinity
 
   async refreshRepo(root: string): Promise<void> {
     const repo = this.repos.get(root)
@@ -128,7 +131,7 @@ export class ReviewModel {
           rel,
           status: 'deleted',
           added: 0,
-          removed: (base ?? '').split('\n').length,
+          removed: splitLines(base ?? '').length,
           binary: false,
         })
         continue
@@ -150,12 +153,18 @@ export class ReviewModel {
         settled.push(fsPath)
         continue
       }
+      const status = e.existed ? 'modified' : 'added'
+      // A big file (generated code, a lock file) isn't diffed on every refresh: it's reviewed as a whole anyway
+      if (Buffer.byteLength(now) > this.maxBytes || Buffer.byteLength(base ?? '') > this.maxBytes) {
+        pending.push({ root, fsPath, rel, status, added: 0, removed: 0, binary: false })
+        continue
+      }
       const hunks = computeHunks(base ?? '', now)
       pending.push({
         root,
         fsPath,
         rel,
-        status: e.existed ? 'modified' : 'added',
+        status,
         added: hunks.reduce((n, h) => n + h.newLines.length, 0),
         removed: hunks.reduce((n, h) => n + h.oldLines.length, 0),
         binary: false,

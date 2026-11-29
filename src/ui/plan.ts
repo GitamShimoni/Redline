@@ -81,11 +81,13 @@ export function hoverMarkdown(h: Hunk, uri: string, opts: { label?: string; why?
       out.push('', `**Via shell:** \`${quote(why.command, 120).replace(/`/g, "'")}\``)
   }
   const links = [
-    commandLink('✅ Accept', 'redline.acceptHunk', [uri, h.id]),
-    commandLink('❌ Reject', 'redline.rejectHunk', [uri, h.id]),
-    commandLink('💬 Ask', 'redline.ask', [uri, h.id]),
-    ...(removed && !isOneLineEdit(h) ? [commandLink('⌄ Show removed', 'redline.showInline', [uri, h.id])] : []),
-    commandLink('⧉ Diff', 'redline.fullDiff', [uri]),
+    commandLink('$(check) Accept', 'redline.acceptHunk', [uri, h.id]),
+    commandLink('$(close) Reject', 'redline.rejectHunk', [uri, h.id]),
+    commandLink('$(comment-discussion) Ask', 'redline.ask', [uri, h.id]),
+    ...(removed && !isOneLineEdit(h)
+      ? [commandLink('$(chevron-down) Show removed', 'redline.showInline', [uri, h.id])]
+      : []),
+    commandLink('$(diff) Diff', 'redline.fullDiff', [uri]),
   ]
   out.push('', links.join(' &nbsp;&nbsp; '))
   if (removed) {

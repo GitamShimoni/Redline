@@ -723,7 +723,8 @@
     "format:check": "prettier --check src test claude-plugin",
     "test": "vitest run",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
-    "package": "npm run build && vsce package --no-dependencies"
+    "package": "npm run build && vsce package --no-dependencies",
+    "ship": "node scripts/ship.mjs"
   },
   "dependencies": {
     "diff": "^7.0.0"

@@ -51,13 +51,14 @@ function parse(stdout: string): { text: string; error: boolean } {
  */
 export async function ask(
   prompt: string,
-  opts: { sessionId?: string; sessionCwd?: string; worktree: string; timeoutMs?: number },
+  opts: { sessionId?: string; sessionCwd?: string; worktree: string; timeoutMs?: number; claude?: string },
 ): Promise<AskResult> {
+  const claude = opts.claude ?? 'claude'
   const common = ['-p', '--output-format', 'json', '--allowedTools', 'Read,Grep,Glob']
   const timeoutMs = opts.timeoutMs ?? 120_000
   if (opts.sessionId) {
     const r = await runTool(
-      'claude',
+      claude,
       [...common, '--resume', opts.sessionId, '--fork-session', prompt],
       opts.sessionCwd || opts.worktree,
       {
@@ -68,7 +69,7 @@ export async function ask(
     const p = parse(r.stdout)
     if (r.code === 0 && !p.error && p.text) return { ok: true, from: 'session', text: p.text }
   }
-  const r = await runTool('claude', [...common, '--model', 'haiku', prompt], opts.worktree, { timeoutMs })
+  const r = await runTool(claude, [...common, '--model', 'haiku', prompt], opts.worktree, { timeoutMs })
   if (r.missing) return { ok: false, from: 'haiku', text: missingClaude() }
   const p = parse(r.stdout)
   if (r.code === 0 && !p.error && p.text) return { ok: true, from: 'haiku', text: p.text }

@@ -93,6 +93,24 @@ describe('ReviewModel on baselines', () => {
     ])
   })
 
+  it('a deleted file counts its baseline lines as removed', async () => {
+    const { r, m, bl } = await withBaseline({ 'gone.txt': 'a\nb\n' })
+    await bl.add(path.join(r.root, 'gone.txt'), 'a\nb\n')
+    const fs = await import('node:fs')
+    fs.rmSync(path.join(r.root, 'gone.txt'))
+    await m.refreshRepo(r.root)
+    expect(m.pendingFiles().map((f) => [f.rel, f.removed])).toEqual([['gone.txt', 2]])
+  })
+
+  it('a file over maxBytes is listed without diffing it', async () => {
+    const { r, m, bl } = await withBaseline({ 'big.txt': 'a\n' })
+    await bl.add(path.join(r.root, 'big.txt'), 'a\n')
+    r.write('big.txt', 'a\nmore\n')
+    m.maxBytes = 3
+    await m.refreshRepo(r.root)
+    expect(m.pendingFiles().map((f) => [f.rel, f.status, f.added, f.removed])).toEqual([['big.txt', 'modified', 0, 0]])
+  })
+
   it('works in a main checkout with no worktree, and stop forgets everything', async () => {
     const { r, m, bl } = await withBaseline({ 'a.txt': 'a\n' })
     await bl.add(path.join(r.root, 'a.txt'), 'a\n')

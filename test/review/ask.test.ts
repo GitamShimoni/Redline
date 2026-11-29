@@ -24,14 +24,9 @@ describe('ask', () => {
       expect(p).toContain(s)
   })
   it('explains when claude is not installed', async () => {
-    const old = process.env.PATH
-    process.env.PATH = '/nonexistent'
-    try {
-      const r = await ask('q', { worktree: '/tmp' })
-      expect(r.ok).toBe(false)
-      expect(r.text).toContain("Couldn't run the `claude` command")
-    } finally {
-      process.env.PATH = old
-    }
+    // A path that can't exist: emptying PATH isn't enough, the usual install folders are added back
+    const r = await ask('q', { worktree: '/tmp', claude: '/nonexistent/claude' })
+    expect(r.ok).toBe(false)
+    expect(r.text).toContain("Couldn't run the `claude` command")
   })
 })
