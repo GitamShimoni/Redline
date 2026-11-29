@@ -70,8 +70,10 @@ export async function ghPrs(repo: string): Promise<PrList> {
   }
   try {
     const openList = JSON.parse(open.stdout) as PrInfo[]
-    const merged = (JSON.parse(all.stdout) as PrInfo[]).map((p) => openList.find((o) => o.number === p.number) ?? p)
-    return { all: merged }
+    const byNum = new Map<number, PrInfo>()
+    for (const p of JSON.parse(all.stdout) as PrInfo[]) byNum.set(p.number, p)
+    for (const o of openList) byNum.set(o.number, o)
+    return { all: [...byNum.values()] }
   } catch (err) {
     return { all: [], error: 'gh returned something unexpected: ' + String(err).slice(0, 80) }
   }
@@ -102,7 +104,7 @@ export async function listWorktrees(repo: string, prs: PrInfo[]): Promise<Worktr
   if (r.code !== 0) return []
   const byBranch = prByBranch(prs)
   const rows: WorktreeRow[] = []
-  for (const [i, w] of parseWorktreeList(r.stdout).entries()) {
+  for (const w of parseWorktreeList(r.stdout)) {
     if (w.bare) continue
     const missing = w.prunable || !existsSync(w.path)
     const pr = w.branch ? (byBranch.get(w.branch) as PrInfo | undefined) : undefined
@@ -115,7 +117,7 @@ export async function listWorktrees(repo: string, prs: PrInfo[]): Promise<Worktr
     rows.push({
       path: w.path,
       branch: w.branch,
-      main: i === 0,
+      main: rows.length === 0,
       missing,
       dirty,
       unpushed,

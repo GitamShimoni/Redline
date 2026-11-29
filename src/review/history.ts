@@ -52,21 +52,30 @@ export async function list(irDir: string): Promise<HistoryEntry[]> {
     .slice(0, KEEP)
 }
 
-/** The text an entry restores (null = the file/baseline didn't exist then). */
-export async function beforeText(irDir: string, e: HistoryEntry): Promise<string | null> {
-  return e.hadText ? ((await readText(path.join(irDir, DIR, e.id))) ?? '') : null
+const SAFE_ID = /^[\w.-]+$/
+
+/** The text an entry restores (null = file/baseline didn't exist then; undefined = snapshot blob missing). */
+export async function beforeText(irDir: string, e: HistoryEntry): Promise<string | null | undefined> {
+  if (!e.hadText) return null
+  if (!SAFE_ID.test(e.id)) return undefined
+  const blob = await readText(path.join(irDir, DIR, e.id))
+  return blob === null ? undefined : blob
 }
 
 export async function markUndone(irDir: string, e: HistoryEntry): Promise<void> {
   await appendJsonl(path.join(irDir, LIST), { undoOf: e.id, ts: Date.now() })
 }
 
-/** Keeps the list from growing forever: drops blobs of entries past the newest KEEP. */
+/** Keeps the list from growing forever: drops blobs of entries past the newest KEEP, keeping matching undoOf lines. */
 export async function prune(irDir: string): Promise<void> {
-  const all = await readJsonl<HistoryEntry>(path.join(irDir, LIST))
-  if (all.length <= KEEP * 2) return
-  const keep = all.slice(all.length - KEEP)
-  const ids = new Set(keep.map((e) => e.id))
-  for (const e of all) if (!ids.has(e.id)) await fs.rm(path.join(irDir, DIR, e.id), { force: true })
-  await writeAtomic(path.join(irDir, LIST), keep.map((e) => JSON.stringify(e)).join('\n') + '\n')
+  const all = await readJsonl<Partial<HistoryEntry> & { undoOf?: string }>(path.join(irDir, LIST))
+  const entries = all.filter((e) => !e.undoOf && typeof e.id === 'string')
+  if (entries.length <= KEEP * 2) return
+  const keptEntries = entries.slice(entries.length - KEEP)
+  const keptIds = new Set(keptEntries.map((e) => e.id!))
+  const kept = all.filter((e) => (e.undoOf ? keptIds.has(e.undoOf) : typeof e.id === 'string' && keptIds.has(e.id)))
+  for (const e of entries) {
+    if (e.id && !keptIds.has(e.id) && SAFE_ID.test(e.id)) await fs.rm(path.join(irDir, DIR, e.id), { force: true })
+  }
+  await writeAtomic(path.join(irDir, LIST), kept.map((e) => JSON.stringify(e)).join('\n') + '\n')
 }

@@ -21,6 +21,7 @@ const SECRET = [
   /AKIA[0-9A-Z]{16}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(sk|pk|rk)_(live|test)_[0-9a-zA-Z]{16,}/,
+  /\bsk-(?:ant|proj)-[0-9a-zA-Z_-]{20,}/,
   /\bgh[pousr]_[0-9A-Za-z]{30,}/,
   /\bxox[baprs]-[0-9A-Za-z-]{10,}/,
   /\b(api[_-]?key|secret|token|passwd|password|private[_-]?key)\b["']?\s*[:=]\s*["'][^"'\s]{8,}["']/i,

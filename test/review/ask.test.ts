@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ask, buildAskPrompt } from '../../src/review/ask'
+
+// runTool adds the usual install folders back to PATH, so a missing `claude` is simulated here
+vi.mock('../../src/review/files', async (orig) => ({
+  ...(await orig<typeof import('../../src/review/files')>()),
+  runTool: async () => ({ code: -1, stdout: '', stderr: 'spawn claude ENOENT', missing: true }),
+}))
 
 describe('ask', () => {
   it('prompt holds file, lines, diff, why, history and the question', () => {
@@ -24,14 +30,8 @@ describe('ask', () => {
       expect(p).toContain(s)
   })
   it('explains when claude is not installed', async () => {
-    const old = process.env.PATH
-    process.env.PATH = '/nonexistent'
-    try {
-      const r = await ask('q', { worktree: '/tmp' })
-      expect(r.ok).toBe(false)
-      expect(r.text).toContain("Couldn't run the `claude` command")
-    } finally {
-      process.env.PATH = old
-    }
+    const r = await ask('q', { worktree: '/tmp' })
+    expect(r.ok).toBe(false)
+    expect(r.text).toContain("Couldn't run the `claude` command")
   })
 })

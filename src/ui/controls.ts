@@ -2,28 +2,29 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import * as vscode from 'vscode'
+import { FILES, userDir } from '../../claude-plugin/hooks/lib/paths.js'
 import { newestPlanSnapshot, usageText } from '../../claude-plugin/hooks/lib/usage.js'
-import { home, readText } from '../review/files'
+import { home, readText, runTool } from '../review/files'
 import { AccountUsage } from './accountUsage'
-import { insetsAvailable } from './insets'
+import { insetsAvailable, insetsProbed } from './insets'
 import { argvPath } from './insetModel'
 import type { Node } from './sidebarModel'
 import { config, isKilled, type ReviewStore } from './store'
 
 import { installedPluginVersion, newerVersion, newestVsix, OLD_PLUGIN, PLUGIN } from './controlsModel'
 const EXTENSION_ID = 'gitam.redline'
+const quitHint = () => (process.platform === 'darwin' ? 'Cmd+Q' : 'close every window')
 
 interface Status {
   source: string
   sourceOk: boolean
   plugin: string | null | undefined
   pluginLatest: string | null
-  marketplace: boolean
+  marketplacePath: string | null
   ext: string
   vsix?: { name: string; version: string }
   rich: 'on' | 'restart' | 'off'
   usage: string | null
-  usageSetUp: boolean
   oldPlugin: boolean
   oldMarketplace: boolean
   avatar: string | undefined
@@ -55,20 +56,35 @@ class Tree implements vscode.TreeDataProvider<Row> {
     if (n.command) it.command = { command: n.command.command, title: n.label, arguments: n.command.args }
     return it
   }
+  dispose(): void {
+    this.emitter.dispose()
+  }
 }
 
 export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStore, log: vscode.OutputChannel): void {
   const tree = new Tree()
   const view = vscode.window.createTreeView('redline.controls', { treeDataProvider: tree })
-  ctx.subscriptions.push(view)
+  ctx.subscriptions.push(view, tree)
 
-  const sourceDir = () =>
-    config()
-      .get<string>('sourceFolder', '~/Documents/redline')
-      .replace(/^~(?=\/|$)/, home())
+  /**
+   * The Redline folder: the setting when you set it and it holds Redline, else the clone `npm run setup` last ran
+   * from, else the setting or ~/Documents/redline if it exists.
+   */
+  const sourceDir = async () => {
+    const expand = (p: string) => p.replace(/^~(?=[\\/]|$)/, home())
+    const holdsRedline = async (p: string) =>
+      !!(await readText(path.join(p, 'claude-plugin', '.claude-plugin', 'plugin.json')))
+    const set = config().inspect<string>('sourceFolder')
+    const chosen = (set?.workspaceFolderValue ?? set?.workspaceValue ?? set?.globalValue)?.trim()
+    if (chosen && (await holdsRedline(expand(chosen)))) return expand(chosen)
+    const fromSetup = (await readText(path.join(userDir(home()), FILES.source)))?.trim()
+    if (fromSetup && (await holdsRedline(fromSetup))) return fromSetup
+    const fallback = expand(chosen || '~/Documents/redline')
+    return (await holdsRedline(fallback)) ? fallback : ''
+  }
 
   const AVATARS = ['avatar.svg', 'avatar.png', 'avatar.jpg', 'avatar.jpeg']
-  const avatarDir = () => path.join(home(), '.claude', 'inline-review')
+  const avatarDir = () => userDir(home())
   const avatarFile = async () => {
     for (const f of AVATARS) {
       const p = path.join(avatarDir(), f)
@@ -78,40 +94,59 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
   }
 
   const status = async (): Promise<Status> => {
-    const source = sourceDir()
-    const pluginJson = await readText(path.join(source, 'claude-plugin', '.claude-plugin', 'plugin.json'))
+    const source = await sourceDir()
+    const pluginJson = source
+      ? await readText(path.join(source, 'claude-plugin', '.claude-plugin', 'plugin.json'))
+      : null
     let pluginLatest: string | null = null
     try {
       pluginLatest = pluginJson ? ((JSON.parse(pluginJson) as { version?: string }).version ?? null) : null
     } catch {
       pluginLatest = null
     }
-    const names = await fs.readdir(source).catch(() => [] as string[])
-    const plugins = path.join(home(), '.claude', 'plugins')
+    const names = source ? await fs.readdir(source).catch(() => [] as string[]) : []
+    const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home(), '.claude')
+    const plugins = path.join(claudeDir, 'plugins')
     const installed = await readText(path.join(plugins, 'installed_plugins.json'))
-    const known = (await readText(path.join(plugins, 'known_marketplaces.json'))) ?? ''
+    const knownText = (await readText(path.join(plugins, 'known_marketplaces.json'))) ?? ''
+    let known: Record<string, { source?: { source?: string; path?: string } }> = {}
+    try {
+      known = knownText ? (JSON.parse(knownText) as typeof known) : {}
+    } catch {
+      known = {}
+    }
     const argv = (await readText(argvPath(vscode.env.appName, home()))) ?? ''
-    const settings = (await readText(path.join(home(), '.claude', 'settings.json'))) ?? ''
     const snap = newestPlanSnapshot(store.allUsage() as never)
+    const style = config().get<string>('style', 'auto')
+    const probed = insetsProbed()
+    const inArgv = argv.includes(`"${EXTENSION_ID}"`)
+    const rich: 'on' | 'restart' | 'off' =
+      style === 'classic'
+        ? 'off'
+        : probed === true
+          ? 'on'
+          : probed === false
+            ? inArgv
+              ? 'restart'
+              : 'off'
+            : insetsAvailable() && inArgv
+              ? 'on'
+              : inArgv
+                ? 'restart'
+                : 'off'
     return {
       source,
       sourceOk: !!pluginJson,
       plugin: installedPluginVersion(installed),
       oldPlugin: installedPluginVersion(installed, OLD_PLUGIN) !== undefined,
-      oldMarketplace: known.includes('"inline-review"'),
+      oldMarketplace: !!known['inline-review'],
       avatar: await avatarFile(),
       pluginLatest,
-      marketplace: known.includes('"redline"'),
+      marketplacePath: known.redline?.source?.source === 'directory' ? (known.redline.source.path ?? null) : null,
       ext: String(ctx.extension.packageJSON.version ?? '?'),
       vsix: newestVsix(names),
-      rich:
-        config().get<string>('style', 'auto') !== 'classic' && insetsAvailable()
-          ? 'on'
-          : argv.includes(EXTENSION_ID)
-            ? 'restart'
-            : 'off',
+      rich,
       usage: snap ? usageText(snap) : null,
-      usageSetUp: settings.includes('inline-review'),
     }
   }
 
@@ -126,19 +161,21 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       return {
         id: 'usage',
         label: `Claude usage: ${s.usage}`,
-        description: (AccountUsage.problem ? '⚠ ' + AccountUsage.problem : 'click to refresh') + reset,
+        description: (AccountUsage.problem ? '⚠ ' + AccountUsage.problem : 'click to refresh or turn off') + reset,
         tooltip: 'Your Claude plan limits: 5-hour window and week. Also at the bottom right of the status bar.',
         icon: 'dashboard',
         iconColor: 'ok',
-        command: { command: on ? 'redline.refreshUsage' : 'redline.enableAccountUsage', args: [] },
+        command: { command: 'redline.enableAccountUsage', args: [] },
       }
     return {
       id: 'usage',
       label: 'Claude usage',
-      description: on ? '⚠ ' + (AccountUsage.problem ?? 'reading…') : 'click to show your 5-hour and weekly limits',
+      description: on
+        ? '⚠ ' + (AccountUsage.problem ?? 'reading…') + ' · click to retry or turn off'
+        : 'click to show your 5-hour and weekly limits',
       icon: 'dashboard',
       iconColor: 'warn',
-      command: { command: on ? 'redline.refreshUsage' : 'redline.enableAccountUsage', args: [] },
+      command: { command: 'redline.enableAccountUsage', args: [] },
     }
   }
 
@@ -238,7 +275,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
           s.rich === 'on'
             ? '✓ on'
             : s.rich === 'restart'
-              ? `set up: quit ${vscode.env.appName} (Cmd+Q) and reopen`
+              ? `set up: quit ${vscode.env.appName} (${quitHint()}) and reopen`
               : 'off · click to turn on',
         icon: 'layout',
         iconColor: s.rich === 'on' ? 'ok' : 'warn',
@@ -290,6 +327,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     clearTimeout(timer)
     timer = setTimeout(() => void draw(), ms)
   }
+  ctx.subscriptions.push({ dispose: () => clearTimeout(timer) })
 
   const reg = (id: string, fn: (...args: unknown[]) => unknown) =>
     ctx.subscriptions.push(
@@ -309,29 +347,51 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       await vscode.commands.executeCommand('redline.chooseSourceFolder')
       return
     }
-    const q = (p: string) => `"${p.replace(/"/g, '\\"')}"`
-    const steps = [
-      // The plugin used to be called inline-review: take it out first, so the two never run together
-      ...(s.oldPlugin ? [`(claude plugin uninstall ${OLD_PLUGIN} || true)`] : []),
-      ...(s.oldMarketplace ? ['(claude plugin marketplace remove inline-review || true)'] : []),
-      s.marketplace ? 'claude plugin marketplace update redline' : `claude plugin marketplace add ${q(s.source)}`,
-      s.plugin === undefined
-        ? `claude plugin install ${PLUGIN}`
-        : `(claude plugin update ${PLUGIN} || claude plugin install ${PLUGIN})`,
-    ]
-    const term = vscode.window.createTerminal({ name: 'Redline setup', cwd: s.source })
-    term.show()
-    term.sendText(steps.join(' && ') + ' && echo "\\n✓ Done. In each open Claude session, type /reload-plugins"')
-    const sub = vscode.window.onDidCloseTerminal((t) => {
-      if (t === term) {
-        sub.dispose()
-        schedule()
-      }
-    })
-    setTimeout(() => schedule(), 8000)
-    setTimeout(() => schedule(), 20000)
+    const ok = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'Installing Redline Claude plugin…' },
+      async () => {
+        const claude = (args: string[]) => runTool('claude', args, s.source, { timeoutMs: 60_000 })
+        if (s.oldPlugin) await claude(['plugin', 'uninstall', OLD_PLUGIN])
+        if (s.oldMarketplace) await claude(['plugin', 'marketplace', 'remove', 'inline-review'])
+        // If registered from another folder (moved clone), point the marketplace to the current folder
+        if (s.marketplacePath && s.marketplacePath !== s.source)
+          await claude(['plugin', 'marketplace', 'remove', 'redline'])
+        const market =
+          s.marketplacePath === s.source
+            ? await claude(['plugin', 'marketplace', 'update', 'redline'])
+            : await claude(['plugin', 'marketplace', 'add', s.source])
+        if (market.missing) {
+          void vscode.window.showErrorMessage(
+            'Redline: could not find the `claude` CLI. Install Claude Code first, then try again.',
+          )
+          return false
+        }
+        if (market.code !== 0) {
+          log.appendLine('installPlugin marketplace: ' + (market.stderr || market.stdout))
+          void vscode.window.showErrorMessage(
+            'Redline: plugin marketplace setup failed: ' + (market.stderr || market.stdout).trim().slice(0, 200),
+          )
+          return false
+        }
+        let res =
+          s.plugin === undefined
+            ? await claude(['plugin', 'install', PLUGIN])
+            : await claude(['plugin', 'update', PLUGIN])
+        if (res.code !== 0 && s.plugin !== undefined) res = await claude(['plugin', 'install', PLUGIN])
+        if (res.code !== 0) {
+          log.appendLine('installPlugin: ' + (res.stderr || res.stdout))
+          void vscode.window.showErrorMessage(
+            'Redline: plugin install failed: ' + (res.stderr || res.stdout).trim().slice(0, 200),
+          )
+          return false
+        }
+        return true
+      },
+    )
+    schedule(0)
+    if (!ok) return
     const pick = await vscode.window.showInformationMessage(
-      'Installing the Claude plugin in the terminal. When it says Done, type /reload-plugins in each open Claude session (new sessions pick it up by themselves).',
+      'Redline Claude plugin installed. In each open Claude session, type /reload-plugins (new sessions pick it up automatically).',
       'Copy /reload-plugins',
     )
     if (pick) await vscode.commands.executeCommand('redline.copyReloadPlugins')
@@ -344,10 +404,14 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
 
   reg('redline.updateExtension', async () => {
     const s = await status()
-    if (!s.vsix)
-      return void vscode.window
-        .showInformationMessage(`No redline-*.vsix in ${s.source}.`, 'Choose folder')
-        .then((p) => p && vscode.commands.executeCommand('redline.chooseSourceFolder'))
+    if (!s.vsix) {
+      const p = await vscode.window.showInformationMessage(
+        s.source ? `No redline-*.vsix in ${s.source}.` : 'No updates folder configured yet.',
+        'Choose folder',
+      )
+      if (p) await vscode.commands.executeCommand('redline.chooseSourceFolder')
+      return
+    }
     if (!newerVersion(s.vsix.version, s.ext)) {
       const again = await vscode.window.showInformationMessage(
         `You have the newest version (${s.ext}).`,
@@ -366,7 +430,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     const cursor = /cursor/i.test(vscode.env.appName)
     const go = await vscode.window.showInformationMessage(
       cursor
-        ? `Installed Redline ${s.vsix.version}. Quit Cursor (Cmd+Q) and open it again to use it: a window reload isn't enough in Cursor.`
+        ? `Installed Redline ${s.vsix.version}. Quit Cursor (${quitHint()}) and open it again to use it: a window reload isn't enough in Cursor.`
         : `Installed Redline ${s.vsix.version}. Reload the window to use it.`,
       cursor ? 'Quit Cursor now' : 'Reload now',
     )
@@ -382,7 +446,9 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       title: 'The redline folder (with claude-plugin/ and the .vsix files)',
     })
     if (!pick?.[0]) return
-    await config().update('sourceFolder', pick[0].fsPath.replace(home(), '~'), vscode.ConfigurationTarget.Global)
+    const p = pick[0].fsPath
+    const rel = p.startsWith(home()) ? '~' + p.slice(home().length) : p
+    await config().update('sourceFolder', rel, vscode.ConfigurationTarget.Global)
     schedule()
   })
 
@@ -396,14 +462,15 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       { placeHolder: 'The picture at the left of the band above Claude’s prompt' },
     )
     if (!pick) return
-    for (const f of AVATARS) await fs.rm(path.join(avatarDir(), f), { force: true })
-    if (pick.id === 'choose') {
+    if (pick.id === 'reset') {
+      for (const f of AVATARS) await fs.rm(path.join(avatarDir(), f), { force: true })
+    } else {
       const file = await vscode.window.showOpenDialog({
         canSelectMany: false,
         filters: { Pictures: ['svg', 'png', 'jpg', 'jpeg'] },
         openLabel: 'Use this picture',
       })
-      if (!file?.[0]) return schedule()
+      if (!file?.[0]) return
       const src = file[0].fsPath
       const size = (await fs.stat(src)).size
       const ext = path.extname(src).toLowerCase().replace('.jpeg', '.jpg')
@@ -411,7 +478,9 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
         return void vscode.window.showWarningMessage(
           `That picture is ${Math.round(size / 1000)} KB; the band takes up to about 85 KB. Use a smaller PNG/JPG (64×64 is plenty) or an SVG.`,
         )
+      // Remove old avatars only after the new file is picked and validated
       await fs.mkdir(avatarDir(), { recursive: true })
+      for (const f of AVATARS) await fs.rm(path.join(avatarDir(), f), { force: true })
       await fs.copyFile(src, path.join(avatarDir(), 'avatar' + ext))
     }
     vscode.window.setStatusBarMessage('$(check) Band picture updated: Claude shows it within 15 seconds', 4000)
@@ -431,6 +500,26 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
   })
 
   reg('redline.enableAccountUsage', async () => {
+    if (AccountUsage.isOn()) {
+      const choice = await vscode.window.showQuickPick(
+        [
+          { label: '$(refresh) Refresh Claude usage now', id: 'refresh' },
+          { label: '$(circle-slash) Turn off Claude usage', id: 'off' },
+        ],
+        { placeHolder: 'Claude plan usage is currently on' },
+      )
+      if (!choice) return
+      if (choice.id === 'off') {
+        await AccountUsage.setOn(false)
+        AccountUsage.problem = null
+        store.setAccountUsage(null)
+        schedule(0)
+        return
+      }
+      await vscode.commands.executeCommand('redline.refreshUsage')
+      schedule(1500)
+      return
+    }
     const mac = process.platform === 'darwin'
     const go = await vscode.window.showInformationMessage(
       'Show your Claude plan usage (5-hour and weekly limits)?',
@@ -449,6 +538,31 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     await vscode.commands.executeCommand('redline.refreshUsage')
     schedule(1500)
   })
+
+  // The editor works alone, but the band, the snapshots before each edit and Accept all need the Claude plugin:
+  // offer it once per version when it's missing
+  const offerPlugin = async () => {
+    if (isKilled()) return
+    const s = await status()
+    if (s.plugin !== undefined || ctx.globalState.get('redline.pluginOffered') === s.ext) return
+    const pick = await vscode.window.showInformationMessage(
+      'Redline needs its Claude Code plugin: it saves each file before Claude edits it, so the edit shows up here.',
+      s.sourceOk ? 'Install plugin' : 'Choose the Redline folder',
+      'Later',
+    )
+    // Asked again next version after "Later"; never again for this one once it's dismissed or done
+    await ctx.globalState.update('redline.pluginOffered', s.ext)
+    if (pick === 'Choose the Redline folder') {
+      await vscode.commands.executeCommand('redline.chooseSourceFolder')
+      if (!(await status()).sourceOk) return
+    } else if (pick !== 'Install plugin') return
+    await vscode.commands.executeCommand('redline.installPlugin')
+  }
+  const offerTimer = setTimeout(
+    () => void offerPlugin().catch((err) => log.appendLine('Plugin offer: ' + String(err))),
+    5000,
+  )
+  ctx.subscriptions.push({ dispose: () => clearTimeout(offerTimer) })
 
   ctx.subscriptions.push(
     store.onDidChangeShared(() => schedule(1000)),

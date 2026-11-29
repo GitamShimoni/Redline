@@ -44,7 +44,10 @@ try {
 }
 
 if (previous) {
-  const r = spawnSync('/bin/sh', ['-c', previous], { input, encoding: 'utf8', timeout: 5000 })
+  const r =
+    process.platform === 'win32'
+      ? spawnSync(previous, { input, encoding: 'utf8', timeout: 5000, shell: true })
+      : spawnSync('/bin/sh', ['-c', previous], { input, encoding: 'utf8', timeout: 5000 })
   process.stdout.write(r.stdout || '')
 } else {
   const ctx = snap.contextPct != null ? `ctx ${Math.round(snap.contextPct)}% · ` : ''

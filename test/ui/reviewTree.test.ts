@@ -75,4 +75,19 @@ describe('review tree', () => {
     ])
     expect(file.children![1]!.command).toEqual({ command: 'redline.openBlock', args: ['/wt/x/a.ts', h2!.id] })
   })
+  it('marks a paused worktree, with resume instead of pause, collapsed', () => {
+    const t = reviewTree({
+      blocks: [block({})],
+      worktrees: [{ root: '/wt/x', repoName: 'repo', label: '🟦 x', paused: true }],
+      sessions: [],
+      readyForPr: [],
+    })
+    const wt = t.nodes[0]!
+    expect([wt.description, wt.contextValue, wt.icon, wt.expanded]).toEqual([
+      '⏸ paused · 1 change',
+      'worktree-paused',
+      'debug-pause',
+      false,
+    ])
+  })
 })

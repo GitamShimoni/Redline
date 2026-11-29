@@ -4,7 +4,8 @@
 export function parseWorktreeList(text) {
   const out = []
   let cur = null
-  for (const line of String(text || '').split('\n')) {
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.replace(/\r$/, '')
     if (line.startsWith('worktree ')) {
       cur = { path: line.slice(9), head: null, branch: null, detached: false, prunable: false, bare: false }
       out.push(cur)
@@ -39,12 +40,22 @@ export function cleanable(status) {
   return status.kind === 'merged' || status.kind === 'closed' || status.kind === 'missing'
 }
 
-/** The newest PR per head branch, from `gh pr list --state all --json headRefName,state,number,updatedAt`. */
+/** The newest PR per head branch, always preferring an OPEN PR over an older merged/closed one with the same branch name. */
 export function prByBranch(prs) {
   const map = new Map()
   for (const p of prs || []) {
     const prev = map.get(p.headRefName)
-    if (!prev || (p.updatedAt || '') > (prev.updatedAt || '')) map.set(p.headRefName, p)
+    if (!prev) {
+      map.set(p.headRefName, p)
+      continue
+    }
+    const pOpen = p.state === 'OPEN'
+    const prevOpen = prev.state === 'OPEN'
+    if (pOpen !== prevOpen) {
+      if (pOpen) map.set(p.headRefName, p)
+    } else if ((p.updatedAt || '') > (prev.updatedAt || '')) {
+      map.set(p.headRefName, p)
+    }
   }
   return map
 }

@@ -1,7 +1,6 @@
 // Redline for Claude Code: the session side of the editor review.
 //   - activates review in a worktree on Claude's first edit there (never stages anything)
 //   - records why each edit was made (your request + Claude's text before the edit)
-//   - holds git commands that would stage, commit, push or open a PR while changes are pending
 //   - delivers Fix / Open PR requests from the editor into this session, and rejected-change notes
 //   - heartbeats (busy/idle) and the band above the prompt
 //
@@ -33,7 +32,7 @@ const S = {
   home: '',
   sessionId: null,
   cwd: '',
-  /** Where Claude's Bash shell is now (it keeps the directory between calls). */
+  /** Editor to open when clicking Review: 'code' or 'cursor'. */
   editor: 'code',
   /** macOS (apps open by name with `open -a`); null until checked */
   darwin: null,
@@ -51,6 +50,10 @@ const S = {
   noted: false,
   /** root → pending summary */
   pending: new Map(),
+  /** root → pending count for THIS session (precomputed in refresh/afterEdit so ui.render stays fast) */
+  myCounts: new Map(),
+  /** cached registry snapshot for ui.render */
+  reg: { worktrees: [] },
   usage: null,
   /** files Claude edited in the current turn */
   turnFiles: new Set(),
@@ -60,6 +63,8 @@ const S = {
   open: true,
   /** Accept all was pressed once: the next press within a few seconds accepts */
   confirmUntil: 0,
+  /** re-entrancy guard for Accept all */
+  accepting: false,
   /** something was waiting for review in this session (so "all reviewed" means something) */
   hadPending: false,
   /** the band picture: { source, at } */
@@ -68,6 +73,8 @@ const S = {
   lastBeat: 0,
   ticking: false,
 }
+
+const safeId = (id) => String(id).replace(/[^\w.-]/g, '_')
 
 // ---------- low-level ----------
 
@@ -102,7 +109,7 @@ async function readFile($, p) {
 /** Atomic: a temp file, then mv over the target. */
 async function writeFile($, p, text) {
   await run($, ['mkdir', '-p', dirname(p)])
-  const tmp = p + '.' + Date.now() + '.tmp'
+  const tmp = p + '.' + Date.now() + '.' + Math.random().toString(36).slice(2, 8) + '.tmp'
   await $.fs.write(tmp, text)
   await run($, ['mv', '-f', tmp, p])
 }
@@ -237,8 +244,8 @@ async function writeWorkspace($, reg) {
 }
 
 /** The pending files in a worktree that THIS session wrote (from its why records), not other sessions'. */
-async function myPendingIn($, wt) {
-  const p = S.pending.get(wt.root) || (await pendingOf($, wt))
+async function myPendingIn($, wt, fresh = false) {
+  const p = fresh ? await pendingOf($, wt) : S.pending.get(wt.root) || (await pendingOf($, wt))
   const mine = filesBy(parseJsonl(await readFile($, wt.irDir + '/' + WT_FILES.why)), S.sessionId)
   return (p.paths || []).filter((f) => mine.has(f))
 }
@@ -280,9 +287,25 @@ async function myWorktrees($) {
 
 async function refresh($) {
   try {
-    for (const wt of await myWorktrees($)) await pendingOf($, wt)
+    S.reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
+    const active = await myWorktrees($)
+    const activeRoots = new Set(active.map((w) => w.root))
+    // Drop deactivated or removed worktrees so the band never sticks on stale counts
+    for (const root of [...S.pending.keys()]) {
+      if (!activeRoots.has(root)) {
+        S.pending.delete(root)
+        S.myCounts.delete(root)
+      }
+    }
+    for (const wt of active) {
+      const p = await pendingOf($, wt)
+      S.myCounts.set(wt.root, S.sessionId ? (await myPendingIn($, wt)).length : p.files)
+    }
     if (S.sessionId) {
-      const u = parseJson(await readFile($, userDir(S.home) + '/' + FILES.usage + '/' + S.sessionId + '.json'), null)
+      const u = parseJson(
+        await readFile($, userDir(S.home) + '/' + FILES.usage + '/' + safeId(S.sessionId) + '.json'),
+        null,
+      )
       S.usage = u
     }
   } catch (err) {
@@ -316,7 +339,7 @@ async function heartbeat($) {
   S.lastBeat = Date.now()
   await writeFile(
     $,
-    userDir(S.home) + '/' + FILES.sessions + '/' + S.sessionId + '.json',
+    userDir(S.home) + '/' + FILES.sessions + '/' + safeId(S.sessionId) + '.json',
     JSON.stringify({
       sessionId: S.sessionId,
       cwd: S.cwd,
@@ -470,7 +493,9 @@ async function afterEdit($, file, newText) {
   S.mine.add(wt.root)
   S.turnFiles.add(file)
   await recordWhy($, wt, file, newText)
-  await pendingOf($, wt)
+  const p = await pendingOf($, wt)
+  S.myCounts.set(wt.root, S.sessionId ? (await myPendingIn($, wt)).length : p.files)
+  S.reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
   $.ui.invalidate('ui.render')
 }
 
@@ -484,13 +509,23 @@ async function turnSnapshot($) {
   if (cwd) roots.add(cwd.root)
   for (const root of roots) {
     const tree = ((await run($, ['git', '-C', root, 'write-tree'])) || '').trim()
+    // If write-tree fails (e.g. unmerged conflict), skip shell absorption for this repo rather than assuming before=null
+    if (!tree) continue
     const status = (await run($, ['git', '-C', root, 'status', '--porcelain', '-z', '-uall'])) || ''
+    const allDirty = statusPaths(status)
     const dirty = new Map()
-    for (const rel of statusPaths(status).slice(0, 300)) {
+    const dirtySkipped = new Set()
+    for (let i = 0; i < allDirty.length; i++) {
+      const rel = allDirty[i]
+      if (i >= 300) {
+        dirtySkipped.add(rel)
+        continue
+      }
       const text = await readFile($, root + '/' + rel)
       if (text === null || reviewableText(text)) dirty.set(rel, text)
+      else dirtySkipped.add(rel)
     }
-    S.turn.repos.set(root, { tree, dirty })
+    S.turn.repos.set(root, { tree, dirty, dirtySkipped })
   }
 }
 
@@ -519,17 +554,17 @@ async function absorbShellChanges($) {
     const paths = new Set([...statusPaths(status), ...start.dirty.keys()])
     let changed = 0
     for (const rel of paths) {
+      if (start.dirtySkipped && start.dirtySkipped.has(rel)) continue
       const file = root + '/' + rel
       if (manifest.files[file]) continue
       const before = start.dirty.has(rel)
         ? start.dirty.get(rel)
-        : start.tree
-          ? await run($, ['git', '-C', root, 'show', start.tree + ':' + rel])
-          : null
+        : await run($, ['git', '-C', root, 'show', start.tree + ':' + rel])
       const now = await readFile($, file)
       if (before === now) continue
       await snapshot($, wt, file, before)
       await recordWhy($, wt, file, null, { via: 'shell' })
+      S.turnFiles.add(file)
       changed++
     }
     if (changed) {
@@ -580,7 +615,7 @@ async function runCommand($, e) {
     if (!wt) return { text: 'Not in a git repository.' }
     await reviewHere($, wt.root)
     return {
-      text: `Review is on in ${basename(wt.root)}. Every uncommitted change there is up for review in your editor.`,
+      text: `Review is on in ${basename(wt.root)}. Changes Claude makes from now on will show up in your editor.`,
     }
   }
   await refresh($)
@@ -615,28 +650,32 @@ async function loadMark($) {
 async function acceptAllMine($) {
   let n = 0
   for (const wt of await myWorktrees($)) {
-    const files = await myPendingIn($, wt)
+    const files = await myPendingIn($, wt, true)
     if (!files.length) continue
     const mp = wt.irDir + '/baselines.json'
     let manifest = parseManifest(await readFile($, mp))
+    const droppedKeys = []
     for (const file of files) {
       const e = manifest.files[file]
       if (!e) continue
-      const base = e.existed ? await readFile($, wt.irDir + '/baselines/' + e.key) : null
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-      if (base !== null) await writeFile($, wt.irDir + '/history/' + id, base)
-      await appendLine($, wt.irDir + '/history.jsonl', {
-        id,
-        ts: Date.now(),
-        action: 'accept',
-        scope: 'file',
-        file,
-        rel: file.startsWith(wt.root + '/') ? file.slice(wt.root.length + 1) : basename(file),
-        lines: 'whole file',
-        sessionId: S.sessionId,
-        restores: 'baseline',
-        hadText: base !== null,
-      })
+      const base = e.existed && !e.binary ? await readFile($, wt.irDir + '/baselines/' + e.key) : null
+      if (!e.binary) {
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+        if (base !== null) await writeFile($, wt.irDir + '/history/' + id, base)
+        await appendLine($, wt.irDir + '/history.jsonl', {
+          id,
+          ts: Date.now(),
+          action: 'accept',
+          scope: 'file',
+          file,
+          rel: file.startsWith(wt.root + '/') ? file.slice(wt.root.length + 1) : basename(file),
+          lines: 'whole file',
+          sessionId: S.sessionId,
+          restores: 'baseline',
+          hadText: base !== null,
+        })
+      }
+      if (e.key) droppedKeys.push(e.key)
       manifest = dropBaseline(manifest, file)
       n++
     }
@@ -644,12 +683,15 @@ async function acceptAllMine($) {
     let fresh = parseManifest(await readFile($, mp))
     for (const file of files) fresh = dropBaseline(fresh, file)
     await writeFile($, mp, JSON.stringify(fresh, null, 1))
-    await pendingOf($, wt)
+    for (const key of droppedKeys) await run($, ['rm', '-f', wt.irDir + '/baselines/' + key])
+    const p = await pendingOf($, wt)
+    S.myCounts.set(wt.root, S.sessionId ? (await myPendingIn($, wt)).length : p.files)
   }
   return n
 }
 
 async function pressAcceptAll($) {
+  if (S.accepting) return
   if (Date.now() > S.confirmUntil) {
     S.confirmUntil = Date.now() + CONFIRM_MS
     $.clock.after(CONFIRM_MS + 50, async () => $.ui.invalidate('ui.render'))
@@ -657,9 +699,14 @@ async function pressAcceptAll($) {
     return
   }
   S.confirmUntil = 0
-  const n = await acceptAllMine($)
-  $.ui.toast(n ? `Accepted ${n} file${n === 1 ? '' : 's'} (undo in the editor's History)` : 'Nothing to accept')
-  $.ui.invalidate('ui.render')
+  S.accepting = true
+  try {
+    const n = await acceptAllMine($)
+    $.ui.toast(n ? `Accepted ${n} file${n === 1 ? '' : 's'} (undo in the editor's History)` : 'Nothing to accept')
+  } finally {
+    S.accepting = false
+    $.ui.invalidate('ui.render')
+  }
 }
 
 async function toggleDetails($) {
@@ -669,13 +716,14 @@ async function toggleDetails($) {
 }
 
 async function band($, e) {
-  const reg = parseRegistry(await readFile($, userDir(S.home) + '/' + FILES.registry))
+  const reg = S.reg || { worktrees: [] }
   const worktrees = []
   let files = 0
   for (const [root, s] of S.pending) {
     if (!s.files || !S.mine.has(root)) continue
-    const wt = await worktreeOf($, root)
-    const n = wt && S.sessionId ? (await myPendingIn($, wt)).length : s.files
+    const wt = S.wts.get(root)
+    if (!wt || !wt.active) continue
+    const n = S.myCounts.has(root) ? S.myCounts.get(root) : s.files
     if (!n) continue
     const entry = reg.worktrees.find((w) => w.path === root)
     const color = paletteEntry(entry && entry.color)
@@ -687,11 +735,15 @@ async function band($, e) {
   const state = editing ? 'editing' : files ? 'review' : S.hadPending ? 'done' : null
   if (!state) return null
   const u = S.usage
-  const usage = u ? (u.contextPct != null ? 'ctx ' + Math.round(u.contextPct) + '% · ' : '') + usageText(u) : ''
+  const hasPlan = u && (u.fiveHourPct != null || u.sevenDayPct != null)
+  const usageBits = []
+  if (u && u.contextPct != null) usageBits.push('ctx ' + Math.round(u.contextPct) + '%')
+  if (hasPlan) usageBits.push(usageText(u))
+  const usage = usageBits.join(' · ')
   const desktop = e.surface !== 'terminal'
   const summary = editing
     ? S.prompt
-      ? 'Working on: ' + summaryOf(S.prompt, 140)
+      ? 'Working on: ' + summaryOf(S.prompt, 110)
       : ''
     : state === 'review'
       ? S.summary
@@ -786,21 +838,20 @@ export function register(on) {
     if (e.agentId) return result
     try {
       S.busy = false
+      if (await isOff($)) return result
+      await absorbShellChanges($)
       try {
-        const said = summaryOf(lastAssistantText(await $.session.messages()))
+        const said = summaryOf(lastAssistantText(await $.session.messages()), 120)
         if (said && S.turnFiles.size) S.summary = said
       } catch (err) {
         logError($, 'reading the session', err)
       }
-      if (await isOff($)) return result
-      await absorbShellChanges($)
       await heartbeat($)
       await refresh($)
       let files = 0
       for (const root of S.mine) {
         const wt = await worktreeOf($, root)
-        if (wt && wt.active)
-          files += S.sessionId ? (await myPendingIn($, wt)).length : (S.pending.get(root) || { files: 0 }).files
+        if (wt && wt.active) files += S.myCounts.get(root) || 0
       }
       if (files && !e.isAborted) $.ui.toast(`${files} file${files === 1 ? '' : 's'} to review in your editor`)
     } catch (err) {
@@ -851,6 +902,8 @@ export function register(on) {
     }
     if (!line) return next(e)
     const below = await next(e)
-    return below ? $.ui.resolve(e).Box({ flexDirection: 'column', children: [line, below] }) : line
+    return below
+      ? $.ui.resolve(e).Box({ flexDirection: 'column', minWidth: 0, flexShrink: 1, children: [line, below] })
+      : line
   })
 }

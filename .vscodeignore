@@ -1,11 +1,17 @@
 .vscode/**
+.vscode-test/**
 src/**
 test/**
 docs/**
 claude-plugin/**
 .claude-plugin/**
 node_modules/**
+scripts/**
 **/*.map
+**/.DS_Store
+*.vsix
+package-lock.json
+.prettierrc.json
 tsconfig.json
 esbuild.mjs
 eslint.config.mjs

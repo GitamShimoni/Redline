@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { computeHunks, type Hunk } from '../core/hunks'
+import { splitLines } from '../core/text'
 import { Git, type PendingStatus } from '../git/git'
 import { Baselines } from './baselines'
 
@@ -32,6 +33,10 @@ interface Repo {
 }
 
 const isBinary = (s: string) => s.includes('\u0000')
+const isOutside = (rel: string) =>
+  !rel || rel === '..' || rel.startsWith('..' + path.sep) || rel.startsWith('../') || path.isAbsolute(rel)
+
+const DEFAULT_MAX_BYTES = 1024 * 1024
 
 async function readOrNull(p: string): Promise<string | null> {
   try {
@@ -83,7 +88,7 @@ export class ReviewModel {
     let best: { root: string; rel: string } | undefined
     for (const root of this.repos.keys()) {
       const rel = path.relative(root, fsPath)
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue
+      if (isOutside(rel)) continue
       if (!best || root.length > best.root.length) best = { root, rel: rel.split(path.sep).join('/') }
     }
     return best
@@ -113,28 +118,30 @@ export class ReviewModel {
     const pending: RepoFile[] = []
     const settled: string[] = []
     for (const [fsPath, e] of files) {
-      const rel = path.relative(root, fsPath).split(path.sep).join('/')
-      if (rel.startsWith('..')) continue
-      const now = await readOrNull(fsPath)
-      const base = e.existed ? await bl!.text(fsPath) : null
-      if (now === null && !e.existed) {
+      const rawRel = path.relative(root, fsPath)
+      if (isOutside(rawRel)) continue
+      const rel = rawRel.split(path.sep).join('/')
+      const st = await fs.stat(fsPath).catch(() => null)
+      const now = st && st.size <= DEFAULT_MAX_BYTES ? await readOrNull(fsPath) : null
+      const base = e.existed && !e.binary ? await bl!.text(fsPath) : null
+      if (!st && !e.existed) {
         settled.push(fsPath) // created, then removed again: nothing to review
         continue
       }
-      if (now === null) {
+      if (!st) {
         pending.push({
           root,
           fsPath,
           rel,
           status: 'deleted',
           added: 0,
-          removed: (base ?? '').split('\n').length,
-          binary: false,
+          removed: splitLines(base ?? '').length,
+          binary: !!e.binary,
         })
         continue
       }
-      if (e.binary || isBinary(now)) {
-        if (now !== base)
+      if (e.binary || st.size > DEFAULT_MAX_BYTES || now === null || isBinary(now) || base === undefined) {
+        if (e.binary || st.size > DEFAULT_MAX_BYTES || now !== base)
           pending.push({
             root,
             fsPath,
@@ -211,7 +218,8 @@ export class ReviewModel {
         if (f.status === 'conflict') continue
         const fsPath = path.join(root, ...f.rel.split('/'))
         const entry = f.status === 'added' ? null : await repo.git.readIndex(f.rel)
-        await bl.add(fsPath, entry && !entry.binary ? entry.text : f.status === 'added' ? null : '')
+        if (entry?.binary || f.binary) await bl.add(fsPath, null, undefined, true)
+        else await bl.add(fsPath, entry ? entry.text : f.status === 'added' ? null : '')
       }
     }
     await this.refreshRepo(root)

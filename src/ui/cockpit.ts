@@ -17,7 +17,7 @@ import {
   userPath,
   writeAtomic,
 } from '../review/files'
-import { anchorLine } from './plan'
+import { anchorLine, parsePaused, withPaused } from './plan'
 import { Hovers } from './editorUi'
 import type { Sidebar } from './sidebar'
 import { enabled, isKilled, type ReviewStore } from './store'
@@ -28,10 +28,14 @@ const STALE_MS = 10 * 60 * 1000
 /** ◷ 5h 34% · wk 12%, always on; amber at 70 %, red at 90 %. */
 export class UsageBar implements vscode.Disposable {
   private item = vscode.window.createStatusBarItem('redline.usage', vscode.StatusBarAlignment.Right, 900)
-  private sub: vscode.Disposable
+  private subs: vscode.Disposable[]
   constructor(private store: ReviewStore) {
     this.item.name = 'Redline: Claude usage'
-    this.sub = store.onDidChangeShared(() => this.update())
+    this.subs = [
+      store.onDidChangeShared(() => this.update()),
+      store.onDidChange(() => this.update()),
+      vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('redline') && this.update()),
+    ]
     this.update()
   }
 
@@ -65,7 +69,7 @@ export class UsageBar implements vscode.Disposable {
 
   dispose(): void {
     this.item.dispose()
-    this.sub.dispose()
+    for (const s of this.subs) s.dispose()
   }
 }
 
@@ -205,7 +209,8 @@ export function registerCockpit(
         : store.lastSession(root)
     const term = vscode.window.createTerminal({ name: 'Claude · ' + store.labelOf(root), cwd: last?.cwd || root })
     term.show()
-    term.sendText(last ? `claude --resume ${last.sessionId}` : 'claude')
+    const validId = last?.sessionId && /^[A-Za-z0-9._-]+$/.test(last.sessionId) ? last.sessionId : null
+    term.sendText(validId ? `claude --resume ${validId}` : 'claude')
   })
 
   // ---------- open PR ----------
@@ -222,15 +227,40 @@ export function registerCockpit(
       )
     const entry = store.entry(root)
     const branch = (await git.branch()) ?? entry?.branch ?? ''
-    const suggested =
-      defaultBase(entry?.name ?? path.basename(root)) === 'staging' || defaultBase(branch) === 'staging'
-        ? 'staging'
-        : 'main'
-    const base = await vscode.window.showQuickPick(
-      [suggested, suggested === 'main' ? 'staging' : 'main'].map((b) => ({ label: '→ ' + b, base: b })),
+    // Detect actual default/common target branches on origin instead of hardcoding only main/staging
+    const sym = await runTool('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], root)
+    const originDefault = sym.code === 0 ? sym.stdout.trim().replace(/^origin\//, '') : ''
+    const remoteBranches = await runTool('git', ['branch', '-r', '--format=%(refname:short)'], root)
+    const remotes = new Set(
+      remoteBranches.code === 0
+        ? remoteBranches.stdout
+            .split('\n')
+            .map((s) => s.trim().replace(/^origin\//, ''))
+            .filter((s) => s && s !== 'HEAD')
+        : [],
+    )
+    const candidates = [
+      ...(defaultBase(entry?.name ?? path.basename(root)) === 'staging' || defaultBase(branch) === 'staging'
+        ? ['staging', 'develop', originDefault, 'main', 'master']
+        : [originDefault, 'main', 'master', 'staging', 'develop']),
+    ].filter((b): b is string => !!b && (remotes.size === 0 || remotes.has(b)))
+    const unique = [...new Set(candidates.length ? candidates : ['main', 'staging'])]
+    const pick = await vscode.window.showQuickPick(
+      [...unique.map((b) => ({ label: '→ ' + b, base: b })), { label: 'Other branch…', base: '__other__' }],
       { placeHolder: `Open a PR from ${store.labelOf(root)} (${branch}) to…` },
     )
-    if (!base) return
+    if (!pick) return
+    const targetBase =
+      pick.base === '__other__'
+        ? (
+            await vscode.window.showInputBox({
+              prompt: 'Target base branch for the PR',
+              placeHolder: originDefault || 'main',
+            })
+          )?.trim()
+        : pick.base
+    if (!targetBase) return
+    const base = { base: targetBase }
     const dir = await git.irDir()
     const live = await store.sessionForWorktree(root)
     if (live) {
@@ -323,7 +353,11 @@ export function registerCockpit(
           b.hunk.id,
           { quiet: true },
         )
-      else await vscode.commands.executeCommand(accept ? 'redline.acceptFile' : 'redline.rejectFile', uri)
+      else
+        await vscode.commands.executeCommand(accept ? 'redline.acceptFile' : 'redline.rejectFile', uri, {
+          quiet: true,
+          confirmed: !accept && blocks.length > 1,
+        })
     }
   }
   reg('redline.acceptNode', (n) => bulk(n, true))
@@ -337,7 +371,11 @@ export function registerCockpit(
   })
   reg('redline.cleanupWorktrees', (n) => sidebar.cleanup(n))
   reg('redline.removeWorktree', (n) => sidebar.removeOne(n))
-  reg('redline.openUrl', (url) => vscode.env.openExternal(vscode.Uri.parse(String(url))))
+  reg('redline.openUrl', (url) => {
+    const raw = String(url || '')
+    if (!/^https?:\/\//i.test(raw)) return
+    return vscode.env.openExternal(vscode.Uri.parse(raw))
+  })
   reg('redline.focusSessions', () => vscode.commands.executeCommand('redline.sessions.focus'))
   reg('redline.openPending', async (fsPath) => {
     const uri = vscode.Uri.file(String(fsPath))
@@ -385,6 +423,75 @@ export function registerCockpit(
       4000,
     )
   }
+  // ---------- pausing one worktree's review ----------
+
+  /** A paused review stays drawn in its files, but navigation, auto-advance and the banner skip it. */
+  const setPaused = async (resume: string[], pause: string[]) => {
+    const file = userPath(FILES.paused)
+    const before = parsePaused(await readText(file))
+    const next = withPaused(withPaused(before, resume, false), pause, true)
+    if (JSON.stringify(next) !== JSON.stringify(before)) await writeAtomic(file, JSON.stringify(next, null, 2) + '\n')
+    await store.refreshShared()
+  }
+  // A pause ends with its review: a worktree with nothing left to review here, or one that's gone, is taken off
+  // the list, so a later session (or a new worktree at the same path) isn't skipped without a word
+  let pruning = false
+  const prune = async () => {
+    if (pruning || !enabled() || !store.paused.size) return
+    pruning = true
+    try {
+      const drop: string[] = []
+      for (const root of store.paused) {
+        const here = model.roots().includes(root)
+        const gone =
+          !here &&
+          !(await fs.stat(root).then(
+            () => true,
+            () => false,
+          ))
+        if (gone || (here && !model.pendingFiles().some((f) => f.root === root))) drop.push(root)
+      }
+      if (drop.length) await setPaused(drop, [])
+    } finally {
+      pruning = false
+    }
+  }
+  ctx.subscriptions.push(store.onDidChange(() => void prune().catch((err) => log.appendLine('Pause: ' + String(err)))))
+
+  reg('redline.pauseReview', async (arg) => {
+    const root = await rootFor(arg)
+    if (!root) return
+    await setPaused([], [root])
+    vscode.window.setStatusBarMessage(`$(debug-pause) ${store.labelOf(root)} paused: skipped until you resume it`, 4000)
+  })
+  reg('redline.resumeReview', async (arg) => {
+    const root = await rootFor(arg)
+    if (!root) return
+    await setPaused([root], [])
+    vscode.window.setStatusBarMessage(`$(play) ${store.labelOf(root)} is back in review`, 4000)
+  })
+  reg('redline.chooseReviews', async () => {
+    if (!enabled()) return void vscode.window.showInformationMessage('Redline is off. Turn it on to choose reviews.')
+    const roots = [...new Set(model.pendingFiles().map((f) => f.root))]
+    if (!roots.length) return void vscode.window.showInformationMessage('Redline: nothing is waiting for review.')
+    const count = (root: string) => model.pendingFiles().filter((f) => f.root === root).length
+    const picks = await vscode.window.showQuickPick(
+      roots.map((root) => ({
+        label: store.labelOf(root),
+        description: `${count(root)} file${count(root) === 1 ? '' : 's'}` + (store.isPaused(root) ? ' · paused' : ''),
+        picked: !store.isPaused(root),
+        root,
+      })),
+      { canPickMany: true, placeHolder: 'Reviews to go through now (unticked ones are paused)' },
+    )
+    if (!picks) return
+    const on = new Set(picks.map((p) => p.root))
+    await setPaused(
+      roots.filter((r) => on.has(r)),
+      roots.filter((r) => !on.has(r)),
+    )
+  })
+
   reg('redline.turnOff', () => setKilled(true))
   reg('redline.turnOn', () => setKilled(false))
   reg('redline.toggle', () => setKilled(!isKilled()))
@@ -404,11 +511,14 @@ export function registerCockpit(
         )
       }
     }
-    const node = await runTool('sh', ['-lc', 'command -v node'], home())
-    const nodePath = node.stdout.trim()
+    const node =
+      process.platform === 'win32'
+        ? await runTool('where', ['node'], home())
+        : await runTool('sh', ['-lc', 'command -v node'], home())
+    const nodePath = node.stdout.trim().split(/\r?\n/)[0] ?? ''
     if (!nodePath)
       return void vscode.window.showErrorMessage(
-        'Usage tracking needs Node.js on this Mac (the status-line script runs with node).',
+        'Usage tracking needs Node.js installed on PATH (the status-line script runs with node).',
       )
     const target = path.join(userDir(home()), FILES.snapshot)
     const command = `"${nodePath}" "${target}"`
@@ -429,7 +539,7 @@ export function registerCockpit(
     if (prev && !prev.includes(FILES.snapshot))
       await writeAtomic(userPath(FILES.previousStatusLine), JSON.stringify({ command: prev }))
     settings.statusLine = { ...(settings.statusLine as object | undefined), type: 'command', command }
-    if (raw) await writeAtomic(settingsPath + '.inline-review-backup', raw)
+    if (raw) await writeAtomic(settingsPath + '.redline-backup', raw)
     await writeAtomic(settingsPath, JSON.stringify(settings, null, 2) + '\n')
     void vscode.window.showInformationMessage(
       'Usage tracking is set up. It starts with your next Claude Code session (a backup of your settings is next to the file).',

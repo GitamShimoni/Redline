@@ -15,6 +15,7 @@ export interface RegistryEntry {
   branch?: string
   color: string
   sessionId?: string
+  sessions?: string[]
   addedAt?: number
   prUrl?: string
 }
@@ -37,6 +38,7 @@ export interface SessionBeat {
   sessionId: string
   cwd: string
   worktrees: string[]
+  title?: string
   state: 'busy' | 'idle'
   ts: number
 }
@@ -55,7 +57,7 @@ export async function readText(p: string): Promise<string | null> {
 /** Writes through a temp file and a rename, so a reader never sees half a file. */
 export async function writeAtomic(p: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(p), { recursive: true })
-  const tmp = p + '.' + process.pid + '.' + Date.now() + '.tmp'
+  const tmp = p + '.' + process.pid + '.' + Date.now() + '.' + Math.random().toString(36).slice(2, 8) + '.tmp'
   await fs.writeFile(tmp, text)
   await fs.rename(tmp, p)
 }
@@ -75,10 +77,17 @@ export async function readRegistry(): Promise<Registry> {
   return parseRegistry(await readText(userPath(FILES.registry))) as Registry
 }
 
-/** Re-reads, applies fn, writes atomically: the mod writes the same file. */
+let regQueue: Promise<unknown> = Promise.resolve()
+
+/** Re-reads, applies fn, writes atomically: serialized so concurrent callers never lose updates. */
 export async function updateRegistry(fn: (r: Registry) => Registry): Promise<Registry> {
-  const next = fn(await readRegistry())
-  await writeAtomic(userPath(FILES.registry), JSON.stringify(next, null, 2))
+  const run = async () => {
+    const next = fn(await readRegistry())
+    await writeAtomic(userPath(FILES.registry), JSON.stringify(next, null, 2))
+    return next
+  }
+  const next = regQueue.then(run, run)
+  regQueue = next.catch(() => undefined)
   return next
 }
 
@@ -104,20 +113,21 @@ export const readUsage = () => readDirJson<Record<string, number | string | null
 
 // ---------- per worktree ----------
 
-const whyCache = new Map<string, { mtime: number; records: WhyRecordT[] }>()
+const whyCache = new Map<string, { stamp: string; records: WhyRecordT[] }>()
 
 export async function readWhy(irDir: string): Promise<WhyRecordT[]> {
   const p = path.join(irDir, WT_FILES.why)
-  let mtime = 0
+  let stamp = ''
   try {
-    mtime = (await fs.stat(p)).mtimeMs
+    const st = await fs.stat(p)
+    stamp = `${st.mtimeMs}:${st.size}:${st.ino}`
   } catch {
     return []
   }
   const hit = whyCache.get(p)
-  if (hit && hit.mtime === mtime) return hit.records
+  if (hit && hit.stamp === stamp) return hit.records
   const records = await readJsonl<WhyRecordT>(p)
-  whyCache.set(p, { mtime, records })
+  whyCache.set(p, { stamp, records })
   return records
 }
 
@@ -150,10 +160,21 @@ export async function readStats(irDir: string): Promise<Partial<Record<StatKey, 
   return parseJson(await readText(path.join(irDir, WT_FILES.stats)), {}) as Partial<Record<StatKey, number>>
 }
 
+const statQueues = new Map<string, Promise<unknown>>()
+
 export async function bumpStat(irDir: string, key: StatKey, by = 1): Promise<void> {
-  const s = await readStats(irDir)
-  s[key] = (s[key] ?? 0) + by
-  await writeAtomic(path.join(irDir, WT_FILES.stats), JSON.stringify(s))
+  const prev = statQueues.get(irDir) ?? Promise.resolve()
+  const run = async () => {
+    const s = await readStats(irDir)
+    s[key] = (s[key] ?? 0) + by
+    await writeAtomic(path.join(irDir, WT_FILES.stats), JSON.stringify(s))
+  }
+  const next = prev.then(run, run)
+  statQueues.set(
+    irDir,
+    next.catch(() => undefined),
+  )
+  return next
 }
 
 // ---------- tools ----------
@@ -168,8 +189,12 @@ export function toolEnv(): NodeJS.ProcessEnv {
     path.join(h, '.claude', 'local'),
     path.join(h, '.npm-global', 'bin'),
   ]
-  const cur = (process.env.PATH || '').split(path.delimiter)
-  return { ...process.env, PATH: [...cur, ...extra.filter((e) => !cur.includes(e))].join(path.delimiter) }
+  const env = { ...process.env }
+  // On Windows, PATH is often named "Path"; update the existing key rather than creating a duplicate
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+  const cur = (env[key] || '').split(path.delimiter)
+  env[key] = [...cur, ...extra.filter((e) => !cur.includes(e))].join(path.delimiter)
+  return env
 }
 
 export interface ToolResult {

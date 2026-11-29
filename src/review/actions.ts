@@ -1,7 +1,7 @@
 import { applyHunkToBase, computeHunks, revertEdit } from '../core/hunks'
 import { joinLines, splitLines } from '../core/text'
 import type { Baselines } from './baselines'
-import type { Git } from '../git/git'
+import type { Git, GitRaw } from '../git/git'
 import { record, type HistoryEntry } from './history'
 import type { Doc, Outcome } from './types'
 
@@ -26,14 +26,14 @@ export interface Ctx {
 }
 
 /** Stages the accepted text when git's staged version is exactly the old baseline; otherwise leaves git alone. */
-async function stageIfClean(c: Ctx, oldBase: string | null, newBase: string | null): Promise<void> {
+async function stageIfClean(raw: GitRaw, c: Ctx, oldBase: string | null, newBase: string | null): Promise<void> {
   if (!c.stage) return
   try {
-    const entry = await c.git.readIndex(c.rel)
+    const entry = await raw.readIndex(c.rel)
     const staged = entry && !entry.binary && !entry.conflict ? entry.text : null
     if (staged !== oldBase) return
-    if (newBase === null) await c.git.removeFromIndex(c.rel)
-    else await c.git.writeIndex(c.rel, newBase, entry?.mode)
+    if (newBase === null) await raw.removeFromIndex(c.rel)
+    else await raw.writeIndex(c.rel, newBase, entry?.mode)
   } catch {
     // staging is a convenience: never fail the accept over it
   }
@@ -44,28 +44,31 @@ const linesOf = (start: number, n: number) => (n > 1 ? `${start + 1}–${start +
 /** Accepts one change: the baseline moves forward by exactly this change. The file isn't touched. */
 export async function acceptHunk(c: Ctx, doc: Doc, id: string): Promise<Outcome & { entry?: HistoryEntry }> {
   try {
-    const base = await c.baselines.text(c.file)
-    if (base === undefined) return MOVED
-    const hunk = computeHunks(base ?? '', doc.text()).find((h) => h.id === id)
-    if (!hunk) return MOVED
-    const next = applyHunkToBase(base ?? '', hunk)
-    const entry = await record(
-      c.irDir,
-      {
-        action: 'accept',
-        scope: 'change',
-        file: c.file,
-        rel: c.rel,
-        lines: linesOf(hunk.newStart, hunk.newLines.length),
-        sessionId: c.sessionId ?? null,
-        restores: 'baseline',
-      },
-      base,
-    )
-    await c.baselines.set(c.file, next)
-    await stageIfClean(c, base, next)
-    if (next === doc.text()) await c.baselines.drop(c.file)
-    return { ok: true, entry }
+    return await c.git.exclusive(async (raw) => {
+      const base = await c.baselines.text(c.file)
+      if (base === undefined) return MOVED
+      const current = doc.text()
+      const hunk = computeHunks(base ?? '', current).find((h) => h.id === id)
+      if (!hunk) return MOVED
+      const next = applyHunkToBase(base ?? '', hunk)
+      const entry = await record(
+        c.irDir,
+        {
+          action: 'accept',
+          scope: 'change',
+          file: c.file,
+          rel: c.rel,
+          lines: linesOf(hunk.newStart, hunk.newLines.length),
+          sessionId: c.sessionId ?? null,
+          restores: 'baseline',
+        },
+        base,
+      )
+      await c.baselines.set(c.file, next)
+      await stageIfClean(raw, c, base, next)
+      if (next === current) await c.baselines.drop(c.file)
+      return { ok: true, entry }
+    })
   } catch (err) {
     return fail(err)
   }
@@ -105,24 +108,30 @@ export async function rejectHunk(c: Ctx, doc: Doc, id: string): Promise<Outcome 
 /** Accepts a whole file as it is now (current = null: it was deleted, and that's accepted). */
 export async function acceptFile(c: Ctx, current: string | null): Promise<Outcome & { entry?: HistoryEntry }> {
   try {
-    const base = await c.baselines.text(c.file)
-    if (base === undefined) return { ok: true }
-    const entry = await record(
-      c.irDir,
-      {
-        action: 'accept',
-        scope: 'file',
-        file: c.file,
-        rel: c.rel,
-        lines: 'whole file',
-        sessionId: c.sessionId ?? null,
-        restores: 'baseline',
-      },
-      base,
-    )
-    await stageIfClean(c, base, current)
-    await c.baselines.drop(c.file)
-    return { ok: true, entry }
+    return await c.git.exclusive(async (raw) => {
+      const e = await c.baselines.entry(c.file)
+      if (!e) return { ok: true }
+      const base = await c.baselines.text(c.file)
+      let entry: HistoryEntry | undefined
+      if (!e.binary && base !== undefined) {
+        entry = await record(
+          c.irDir,
+          {
+            action: 'accept',
+            scope: 'file',
+            file: c.file,
+            rel: c.rel,
+            lines: 'whole file',
+            sessionId: c.sessionId ?? null,
+            restores: 'baseline',
+          },
+          base,
+        )
+        await stageIfClean(raw, c, base, current)
+      }
+      await c.baselines.drop(c.file)
+      return { ok: true, entry }
+    })
   } catch (err) {
     return fail(err)
   }
@@ -138,8 +147,19 @@ export async function rejectFile(
   current: string | null,
 ): Promise<Outcome & { entry?: HistoryEntry; deleteFile?: boolean; restoreText?: string }> {
   try {
+    const e = await c.baselines.entry(c.file)
+    if (!e) return { ok: true }
+    if (e.binary) {
+      if (!e.existed) return { ok: true, deleteFile: true }
+      return {
+        ok: false,
+        reason: 'binary',
+        message: 'Cannot restore a modified binary file automatically (use git checkout to revert it)',
+      }
+    }
     const base = await c.baselines.text(c.file)
-    if (base === undefined) return { ok: true }
+    if (base === undefined)
+      return { ok: false, reason: 'error', message: 'Baseline snapshot is missing; cannot safely restore this file' }
     const entry = await record(
       c.irDir,
       {

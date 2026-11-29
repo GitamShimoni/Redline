@@ -14,20 +14,32 @@ import { config, type ReviewStore } from './store'
 const EVERY_MS = 3 * 60 * 1000
 const URL = 'https://api.anthropic.com/api/oauth/usage'
 
-async function readToken(): Promise<{ token?: string; expired?: boolean; error?: string }> {
+async function readToken(): Promise<{ token?: string; expired?: boolean; denied?: boolean; error?: string }> {
   let raw: string | null = null
+  let denied = false
   if (process.platform === 'darwin') {
-    raw = await new Promise((res) =>
+    const res = await new Promise<{ out: string | null; denied: boolean }>((resolve) =>
       execFile(
         'security',
         ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
         { timeout: 60_000 },
-        (err, out) => res(err ? null : String(out).trim()),
+        (err, out, stderr) => {
+          if (!err) return resolve({ out: String(out).trim(), denied: false })
+          const code = (err as { code?: unknown }).code
+          const isDenied =
+            Number(code) === 128 || /user interaction is not allowed|canceled|denied/i.test(String(stderr))
+          resolve({ out: null, denied: isDenied })
+        },
       ),
     )
+    raw = res.out
+    denied = res.denied
   }
   if (!raw) raw = await fs.readFile(path.join(home(), '.claude', '.credentials.json'), 'utf8').catch(() => null)
-  if (!raw) return { error: 'no Claude Code sign-in found on this computer (run `claude` once and log in)' }
+  if (!raw) {
+    if (denied) return { denied: true, error: 'Keychain access denied — click to retry or turn off' }
+    return { error: 'no Claude Code sign-in found on this computer (run `claude` once and log in)' }
+  }
   try {
     const c = JSON.parse(raw) as { claudeAiOauth?: { accessToken?: string; expiresAt?: number } }
     const o = c.claudeAiOauth
@@ -42,6 +54,8 @@ async function readToken(): Promise<{ token?: string; expired?: boolean; error?:
 export class AccountUsage implements vscode.Disposable {
   private timer: NodeJS.Timeout | undefined
   private last = 0
+  private reading = false
+  private pausedByDeny = false
   private subs: vscode.Disposable[] = []
   /** Why the last read failed, for the Controls panel; null when it worked */
   static problem: string | null = null
@@ -52,6 +66,12 @@ export class AccountUsage implements vscode.Disposable {
   ) {
     this.subs.push(
       vscode.window.onDidChangeWindowState((w) => w.focused && void this.read()),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (!e.affectsConfiguration('redline.accountUsage')) return
+        const setting = config().get<boolean>('accountUsage')
+        if (setting === false) void AccountUsage.setOn(false).then(() => this.read(true))
+        else if (setting === true) void AccountUsage.setOn(true).then(() => this.read(true))
+      }),
       vscode.commands.registerCommand('redline.refreshUsage', () => this.read(true)),
     )
     this.timer = setInterval(() => void this.read(), EVERY_MS)
@@ -61,10 +81,17 @@ export class AccountUsage implements vscode.Disposable {
   /** The switch lives in globalState: a setting can fail to register when an editor (Cursor) keeps an old manifest */
   static memento: vscode.Memento | undefined
   static isOn(): boolean {
-    return !!AccountUsage.memento?.get<boolean>('redline.accountUsage') || config().get<boolean>('accountUsage', false)
+    const stored = AccountUsage.memento?.get<boolean>('redline.accountUsage')
+    if (stored !== undefined) return stored
+    return config().get<boolean>('accountUsage', false)
   }
   static async setOn(on: boolean): Promise<void> {
     await AccountUsage.memento?.update('redline.accountUsage', on)
+    try {
+      await config().update('accountUsage', on, vscode.ConfigurationTarget.Global)
+    } catch {
+      // Setting may not be registered in older manifests (e.g. Cursor before restart)
+    }
   }
   private on(): boolean {
     return AccountUsage.isOn()
@@ -73,18 +100,25 @@ export class AccountUsage implements vscode.Disposable {
   async read(force = false): Promise<void> {
     if (!this.on()) {
       AccountUsage.problem = null
+      this.pausedByDeny = false
       if (this.store.accountUsage) this.store.setAccountUsage(null)
       return
     }
+    if (this.reading) return
+    // Don't re-prompt macOS Keychain on focus/timer after the user denied it; wait for an explicit click
+    if (!force && this.pausedByDeny) return
     if (!force && Date.now() - this.last < 60_000) return
+    this.reading = true
     this.last = Date.now()
-    const t = await readToken()
-    if (!t.token) {
-      AccountUsage.problem = t.expired ? 'sign-in expired: use Claude Code once to renew it' : (t.error ?? 'no token')
-      this.store.setAccountUsage(this.store.accountUsage) // redraw
-      return
-    }
     try {
+      const t = await readToken()
+      if (!t.token) {
+        if (t.denied) this.pausedByDeny = true
+        AccountUsage.problem = t.expired ? 'sign-in expired: use Claude Code once to renew it' : (t.error ?? 'no token')
+        this.store.setAccountUsage(this.store.accountUsage) // redraw
+        return
+      }
+      this.pausedByDeny = false
       const res = await fetch(URL, {
         headers: { Authorization: 'Bearer ' + t.token, 'anthropic-beta': 'oauth-2025-04-20' },
         signal: AbortSignal.timeout(15_000),
@@ -97,6 +131,8 @@ export class AccountUsage implements vscode.Disposable {
       AccountUsage.problem = 'could not reach Claude: ' + (err instanceof Error ? err.message : String(err))
       this.log.appendLine('Usage: ' + AccountUsage.problem)
       this.store.setAccountUsage(this.store.accountUsage)
+    } finally {
+      this.reading = false
     }
   }
 
