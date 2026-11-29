@@ -71,6 +71,7 @@ export function insetHtml(
     --hover: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18));
     --ok: var(--vscode-testing-iconPassed, #3fb950);
     --no: var(--vscode-errorForeground, #f14c4c);
+    --red: var(--vscode-inputValidation-errorBorder, #d1242f);
   }
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
   body { --rows: ${1 + shown.length + (more ? 1 : 0)}; --row: calc(100vh / var(--rows));
@@ -88,13 +89,15 @@ export function insetHtml(
   button:hover { background: var(--hover); color: var(--fg); }
   button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
   .text { color: var(--muted); }
-  .reject { color: var(--fg); border-color: var(--line); }
-  .reject:hover { border-color: color-mix(in srgb, var(--no) 60%, transparent); background: color-mix(in srgb, var(--no) 14%, transparent); }
-  .accept { color: #fff; font-weight: 500; background: color-mix(in srgb, var(--ok) 78%, #000);
-            border-color: color-mix(in srgb, var(--ok) 60%, #000); }
-  .accept:hover { background: color-mix(in srgb, var(--ok) 90%, #000); color: #fff; }
+  /* The two decisions: larger than the rest (the whole line's height), filled green and red */
+  .accept, .reject { color: #fff; font-size: 12px; font-weight: 600; padding: 0 11px; gap: 6px;
+                     height: calc(var(--row) - 1px); }
+  .accept { background: color-mix(in srgb, var(--ok) 78%, #000); border-color: color-mix(in srgb, var(--ok) 60%, #000); }
+  .accept:hover { background: color-mix(in srgb, var(--ok) 92%, #000); color: #fff; }
+  .reject { background: color-mix(in srgb, var(--red) 88%, #000); border-color: color-mix(in srgb, var(--red) 70%, #000); }
+  .reject:hover { background: var(--red); color: #fff; }
   kbd { font: inherit; font-size: 10px; opacity: .6; letter-spacing: .02em; }
-  .accept kbd { opacity: .8; }
+  .accept kbd, .reject kbd { opacity: .8; }
   .seg { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 5px;
          height: min(20px, calc(var(--row) - 2px)); box-sizing: border-box; }
   .seg button { height: 100%; padding: 0 3px; border: 0; border-radius: 4px; }
