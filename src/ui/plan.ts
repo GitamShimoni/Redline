@@ -109,11 +109,6 @@ export function hunkCovers(h: Hunk, line: number, lineCount: number): boolean {
   return (line >= h.newStart && line < h.newStart + h.newLines.length) || anchorLine(h, lineCount) === line
 }
 
-/** "🟦 be-kling4" for a worktree. */
-export function worktreeLabel(emoji: string, name: string): string {
-  return emoji + ' ' + name
-}
-
 /** "Change 2 of 5" for the change at the cursor, or "5 changes" when the cursor isn't in one. */
 export function positionLabel(hunks: Hunk[], line: number, lineCount: number): string {
   const i = hunks.findIndex(

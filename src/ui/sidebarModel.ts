@@ -1,6 +1,5 @@
 // Pure tree builders for the sidebar: plain nodes, turned into TreeItems by sidebar.ts. No `vscode`.
 import { groupPrs } from '../../claude-plugin/hooks/lib/git-info.js'
-import { usageLevel } from '../../claude-plugin/hooks/lib/usage.js'
 import type { PrInfo, PrList, WorktreeRow } from '../git/worktrees'
 import { prChecks } from '../git/worktrees'
 
@@ -17,55 +16,6 @@ export interface Node {
   resourceUri?: string
   children?: Node[]
   expanded?: boolean
-}
-
-export interface SessionInput {
-  root: string
-  label: string
-  files: Array<{ rel: string; fsPath: string; status: string; added: number; removed: number }>
-  ctx: number | null
-  state: 'busy' | 'idle' | 'none'
-  stats: Partial<Record<'accepted' | 'rejected' | 'asked' | 'fixed' | 'prs', number>>
-}
-
-export function sessionsTree(items: SessionInput[]): Node[] {
-  if (!items.length)
-    return [
-      {
-        id: 'none',
-        label: 'No worktree under review',
-        description: 'Claude activates one on its first edit',
-        icon: 'info',
-      },
-    ]
-  return items.map((s) => {
-    const n = s.files.length
-    const bits = [n ? `${n} file${n === 1 ? '' : 's'}` : '✓ all accepted']
-    if (s.ctx != null) bits.push(`ctx ${Math.round(s.ctx)}%`)
-    if (s.state !== 'none') bits.push(s.state)
-    const st = s.stats
-    const statLine = `${st.accepted ?? 0} accepted · ${st.rejected ?? 0} rejected · ${st.asked ?? 0} asked · ${st.fixed ?? 0} fixed · ${st.prs ?? 0} PRs`
-    return {
-      id: 's:' + s.root,
-      label: s.label,
-      description: bits.join(' · '),
-      tooltip: s.root + '\n' + statLine,
-      icon: s.state === 'busy' ? 'loading~spin' : n ? 'circle-filled' : 'pass',
-      iconColor: s.ctx != null && usageLevel(s.ctx) !== 'ok' ? usageLevel(s.ctx) : undefined,
-      contextValue: n ? 'session' : 'session-done',
-      expanded: n > 0,
-      children: [
-        ...s.files.map((f) => ({
-          id: 'f:' + f.fsPath,
-          label: f.rel,
-          description: f.status === 'added' ? 'new' : f.status === 'deleted' ? 'deleted' : `+${f.added} −${f.removed}`,
-          icon: f.status === 'added' ? 'diff-added' : f.status === 'deleted' ? 'diff-removed' : 'diff-modified',
-          command: { command: 'redline.openPending', args: [f.fsPath] },
-        })),
-        { id: 'st:' + s.root, label: statLine, icon: 'graph' },
-      ],
-    }
-  })
 }
 
 export interface RepoPrs {

@@ -1,5 +1,7 @@
 # Inline Review v2: a review cockpit for parallel Claude sessions
 
+> **Historical record.** The v2 design, written when the project was called Inline Review. Some parts changed during implementation. For how Redline works today, see `README.md` and `CLAUDE.md`.
+
 Status: draft for approval · 2026-11-21 · owner: Gitam · builds on `2026-11-21-inline-review-design.md` (v1)
 
 Marks: **(decided)** = Gitam's decision in conversation. **(call)** = Claude's call, open to correction. Everything else follows from those.

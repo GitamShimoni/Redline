@@ -8,22 +8,10 @@ export function filesBy(records, sessionId) {
   return out
 }
 
-/** The pending paths (relative to root) that this session wrote. */
-export function pendingBy(pendingRel, root, mine) {
-  const base = String(root).replace(/[\\/]+$/, '') + '/'
-  return pendingRel.filter((rel) => mine.has(base + rel))
-}
-
 /** A message from the editor is for this session when addressed to it; unaddressed ones go to the worktree's last owner. */
 export function isForMe(msg, me, ownerOfWorktree) {
   if (msg && msg.sessionId) return msg.sessionId === me
   return !!me && ownerOfWorktree === me
-}
-
-/** Commands that ship what's staged: held only for this session's own pending changes. */
-const SHIPPING = ['git commit', 'git push', 'gh pr create']
-export function isShipping(held) {
-  return SHIPPING.includes(held)
 }
 
 /** The session that wrote most recently in a worktree among those still live, else the newest writer. */

@@ -1,5 +1,7 @@
 # Inline Review Implementation Plan
 
+> **Historical record.** The v1 implementation plan, written when the project was called Inline Review. Kept for its reasoning; the code has moved on. For how Redline works today, see `README.md` and `CLAUDE.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A VS Code/Cursor extension that shows unstaged (pending) changes inline with Accept/Reject per change, using the git index as "accepted", plus a Claude Code mod that shows "N to review" above the prompt.

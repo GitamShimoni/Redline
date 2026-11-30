@@ -79,10 +79,6 @@ export async function ghPrs(repo: string): Promise<PrList> {
   }
 }
 
-export function openPrs(list: PrList): PrInfo[] {
-  return list.all.filter((p) => p.state === 'OPEN')
-}
-
 export function prChecks(p: PrInfo): string {
   return checksLabel(p.statusCheckRollup)
 }

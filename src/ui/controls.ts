@@ -75,7 +75,8 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     const holdsRedline = async (p: string) =>
       !!(await readText(path.join(p, 'claude-plugin', '.claude-plugin', 'plugin.json')))
     const set = config().inspect<string>('sourceFolder')
-    const chosen = (set?.workspaceFolderValue ?? set?.workspaceValue ?? set?.globalValue)?.trim()
+    // Your user settings only: a repo's .vscode/settings.json must not choose where Redline installs updates from
+    const chosen = set?.globalValue?.trim()
     if (chosen && (await holdsRedline(expand(chosen)))) return expand(chosen)
     const fromSetup = (await readText(path.join(userDir(home()), FILES.source)))?.trim()
     if (fromSetup && (await holdsRedline(fromSetup))) return fromSetup

@@ -4,7 +4,11 @@
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
   "version": "1.0.15",
   "publisher": "gitam",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GitamShimoni/Redline.git"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -69,6 +73,7 @@
         },
         "redline.sourceFolder": {
           "type": "string",
+          "scope": "machine",
           "default": "",
           "description": "Folder with the Redline source: the Claude plugin and the newest .vsix are installed from here (Controls panel). Leave it unset after `npm run setup`: the clone you ran it from is used."
         },

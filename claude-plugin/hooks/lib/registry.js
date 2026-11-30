@@ -40,7 +40,3 @@ export function upsertWorktree(reg, entry) {
 export function removeWorktree(reg, path) {
   return { worktrees: reg.worktrees.filter((w) => w.path !== path) }
 }
-
-export function findWorktree(reg, path) {
-  return reg.worktrees.find((w) => w.path === path)
-}

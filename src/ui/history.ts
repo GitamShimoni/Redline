@@ -148,6 +148,10 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
     const id = arg && typeof arg === 'object' && 'id' in arg ? String((arg as Node).id).replace(/^h:/, '') : ''
     const r = rows.find((x) => x.id === id)
     if (!r || r.undone) return
+    // history.jsonl is a plain file: never write outside the repo it belongs to, whatever path it names
+    const inside = path.relative(r.root, r.file)
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside))
+      return void vscode.window.showWarningMessage(`Redline: not undoing ${r.rel}: it is outside its repository.`)
     const bl = await model.baselines(r.root)
     if (!bl) return void vscode.window.showWarningMessage('Redline: that repository is no longer open.')
     const before = await beforeText(r.irDir, r)

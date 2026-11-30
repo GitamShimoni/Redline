@@ -1,5 +1,7 @@
 # Inline Review v2 Implementation Plan
 
+> **Historical record.** The v2 implementation plan, written when the project was called Inline Review. Kept for its reasoning; the code has moved on. For how Redline works today, see `README.md` and `CLAUDE.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Turn Inline Review into a cockpit for parallel Claude sessions: colors per worktree, auto-activation, Review window, why records, a gate, Ask/Fix threads, Open PR, a sidebar (Sessions / PRs / Worktrees), and usage numbers.

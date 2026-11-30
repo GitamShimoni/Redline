@@ -59,7 +59,3 @@ export function matchWhy(records, file, addedLines) {
   }
   return mine[mine.length - 1]
 }
-
-export function trimRecords(records, max = 2000) {
-  return records.length > max ? records.slice(records.length - max) : records
-}

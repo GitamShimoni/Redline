@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { prTree, sessionsTree, worktreeTree } from '../../src/ui/sidebarModel'
+import { prTree, worktreeTree } from '../../src/ui/sidebarModel'
 
 describe('sidebar trees', () => {
   it('gh failure yields a hint row', () => {
@@ -31,22 +31,6 @@ describe('sidebar trees', () => {
       ['→ staging', '2'],
     ])
     expect(groups[1]!.children![0]!.contextValue).toBe('pr-with-worktree')
-  })
-  it('sessions show files, context and state', () => {
-    const t = sessionsTree([
-      {
-        root: '/w',
-        label: '🟦 w',
-        files: [{ rel: 'a.ts', fsPath: '/w/a.ts', status: 'modified', added: 2, removed: 1 }],
-        ctx: 61.4,
-        state: 'idle',
-        stats: { accepted: 3 },
-      },
-    ])
-    expect(t[0]!.description).toBe('1 file · ctx 61% · idle')
-    expect(t[0]!.children![0]!.description).toBe('+2 −1')
-    expect(t[0]!.children![1]!.label).toContain('3 accepted')
-    expect(sessionsTree([])[0]!.label).toBe('No worktree under review')
   })
   it('worktrees show status and how many can be cleaned', () => {
     const row = (p: string, kind: string, extra = {}) => ({

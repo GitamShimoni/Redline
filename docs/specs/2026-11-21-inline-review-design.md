@@ -1,5 +1,7 @@
 # Inline Review — design
 
+> **Historical record.** This is the v1 design, written when the project was called Inline Review. Parts are out of date: "accepted" is now the baseline Claude's plugin snapshots before its first edit, not git's index. For how Redline works today, see `README.md` and `CLAUDE.md`.
+
 Status: draft for approval · 2026-11-21 · owner: Gitam
 
 A VS Code / Cursor extension that shows an AI agent's code changes **inline in the normal editor**, Cursor-agent style, and lets you **Accept** or **Reject** each change. Git's staging area is the only record of what you accepted.

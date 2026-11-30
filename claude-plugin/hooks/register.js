@@ -266,7 +266,8 @@ async function pendingOf($, wt) {
   const paths = []
   for (const [file, e] of Object.entries(manifest.files)) {
     const now = await readFile($, file)
-    const base = e.existed ? await readFile($, wt.irDir + '/baselines/' + e.key) : null
+    // The key is recomputed from the path, never read from the manifest: a crafted key can't point outside baselines/
+    const base = e.existed ? await readFile($, wt.irDir + '/baselines/' + baselineKey(file)) : null
     if (now === null && !e.existed) continue
     if (e.binary || now !== base) paths.push(file)
   }
@@ -661,7 +662,7 @@ async function acceptAllMine($) {
     for (const file of files) {
       const e = manifest.files[file]
       if (!e) continue
-      const base = e.existed && !e.binary ? await readFile($, wt.irDir + '/baselines/' + e.key) : null
+      const base = e.existed && !e.binary ? await readFile($, wt.irDir + '/baselines/' + baselineKey(file)) : null
       if (!e.binary) {
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
         if (base !== null) await writeFile($, wt.irDir + '/history/' + id, base)
@@ -678,7 +679,7 @@ async function acceptAllMine($) {
           hadText: base !== null,
         })
       }
-      if (e.key) droppedKeys.push(e.key)
+      droppedKeys.push(baselineKey(file))
       manifest = dropBaseline(manifest, file)
       n++
     }
