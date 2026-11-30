@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Redline in VS Code: Claude's changes highlighted in the file with Accept and Reject above each one, and the Review panel listing every change" width="100%">
+  <img src="docs/images/redline-review.png" alt="Redline in VS Code: Claude's changes highlighted in the file with Accept and Reject above each one, and the Review panel listing every change" width="100%">
 </p>
 
 ## Why Redline
