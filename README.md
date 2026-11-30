@@ -79,24 +79,22 @@ It doesn't use sudo, doesn't touch your shell profile, and downloads nothing but
 ◆ ✓ All reviewed
 ```
 
-**2. Review in your editor.** Click **Review** (or open any changed file). Each change has its own row of buttons:
+**2. Review in your editor.** Click **Review** (or open any changed file). Each change is a block in the file: red rows are what Claude removed, green is what it wrote, and the buttons sit right on top:
 
 | Button | What it does |
 | --- | --- |
-| **✓ Accept** | Keeps the change. Your file isn't touched; Redline just stops asking about it. |
-| **✕ Reject** | Puts the old lines back, as a normal edit you can undo with Cmd+Z. |
+| **Accept** <kbd>⌥⌘Y</kbd> | Keeps the change. Your file isn't touched; Redline just stops asking about it. |
+| **Reject** <kbd>⌥⌘N</kbd> | Puts the old lines back, as a normal edit you can undo with Cmd+Z. |
 | **Ask** | Opens a thread on this change: ask Claude about it, or ask it to fix something. |
 | **Why** | Shows what you asked and what Claude said when it made the change. |
-| **⌄ N removed** | Shows the lines Claude removed, in red, right under the new code. |
+| **Diff** | Opens the full diff of the file. |
+| **⌃ 3/4 ⌄** · **‹ 1/2 ›** | Jump to the previous / next change, and the previous / next file. |
 
 <p align="center">
-  <img src="docs/images/removed-lines.png" alt="Lines Claude removed shown in red under the new code, with Accept, Reject, Ask, Why and Diff above each change" width="100%">
+  <img src="docs/images/blocks.png" alt="Two Redline blocks: the lines Claude removed in red, the new code in green, and Reject and Accept buttons with Ask, Why and Diff above each change" width="100%">
 </p>
 
 **3. Move on.** The bar at the bottom jumps to the next change and the next file, and opens the next file when one is done. **Accept all** in Claude's band takes everything at once, and you can still undo it from History.
-
-> [!NOTE]
-> The screenshots show the classic look. With rich mode on (the default after setup), the same buttons and red rows are drawn as Cursor-style blocks inside the file.
 
 ### The Redline sidebar
 
