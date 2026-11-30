@@ -5,6 +5,7 @@ test/**
 docs/**
 claude-plugin/**
 .claude-plugin/**
+.claude/**
 node_modules/**
 scripts/**
 **/*.map
