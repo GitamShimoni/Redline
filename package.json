@@ -2,7 +2,7 @@
   "name": "redline",
   "displayName": "Redline",
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "publisher": "gitam",
   "license": "MIT",
   "repository": {

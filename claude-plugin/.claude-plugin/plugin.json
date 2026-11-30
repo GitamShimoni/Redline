@@ -1,7 +1,7 @@
 {
   "name": "redline",
   "displayName": "Redline",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Redline for Claude Code: shows what's waiting for your review above the prompt, with Accept all, and tells Claude how review works. Pairs with the Redline editor extension.",
   "author": {
     "name": "Gitam"
