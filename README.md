@@ -39,7 +39,7 @@ Claude Code works fast, often in several sessions at once. The catch: you stop s
 
 ## Install
 
-You need **git**, **Node.js 20.19+**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**.
+You need **git**, **Node.js 20.19+ or 22.12+**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**.
 
 ```bash
 git clone https://github.com/GitamShimoni/Redline.git
