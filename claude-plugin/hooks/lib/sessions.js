@@ -8,6 +8,12 @@ export function filesBy(records, sessionId) {
   return out
 }
 
+/** The pending paths (relative to root) that this session wrote. */
+export function pendingBy(pendingRel, root, mine) {
+  const base = String(root).replace(/[\\/]+$/, '') + '/'
+  return pendingRel.filter((rel) => mine.has(base + rel))
+}
+
 /** A message from the editor is for this session when addressed to it; unaddressed ones go to the worktree's last owner. */
 export function isForMe(msg, me, ownerOfWorktree) {
   if (msg && msg.sessionId) return msg.sessionId === me
