@@ -1,82 +1,214 @@
-# Redline
+<p align="center">
+  <img src="media/icon.png" width="96" height="96" alt="Redline logo">
+</p>
 
-Review what Claude writes, **line by line, inside your own editor**. Every change Claude makes shows up in the file with **✓ Accept** and **✕ Reject** above it, removed code as red rows, and each worktree in its own color. Above Claude's prompt, a band tells you what's waiting, what was done, and lets you accept it all.
+<h1 align="center">Redline</h1>
 
-Redline is two parts that work together:
+<p align="center">
+  <strong>Review what Claude writes, line by line, inside your own editor.</strong><br>
+  Every change lands in the file with <b>Accept</b> and <b>Reject</b> on it, the way Cursor does it, for Claude Code.
+</p>
 
-- **Redline for VS Code / Cursor** (this extension): the review itself.
-- **Redline for Claude Code** (`claude-plugin/`): takes a snapshot of each file before Claude first edits it, shows the band above the prompt, and tells Claude how review works.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/VS%20Code-%E2%9C%93-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white" alt="VS Code">
+  <img src="https://img.shields.io/badge/Cursor-%E2%9C%93-111111?style=flat-square" alt="Cursor">
+  <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Claude Code plugin">
+</p>
 
-## How it works
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#how-you-use-it">How you use it</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
-- Just before Claude first edits a file, Redline saves how it looked: the **baseline**. Changes Claude makes with shell commands are caught too.
-- **Pending** = the file differs from its baseline. Your own uncommitted work never shows up, in a main checkout or a worktree.
-- **Accept** moves the baseline forward by that change; your file isn't touched. It's also staged in git when git's staged version is still the old one (`redline.stageOnAccept`).
-- **Reject** puts the baseline lines back through the editor, so **Cmd+Z undoes it**.
-- **History** lists every accept and reject, with **↶ Undo** on each.
+<p align="center">
+  <img src="docs/images/hero.png" alt="Redline in VS Code: Claude's changes highlighted in the file with Accept and Reject above each one, and the Review panel listing every change" width="100%">
+</p>
+
+## Why Redline
+
+Claude Code works fast, often in several sessions at once. The catch: you stop seeing your own code change. Redline puts every edit back in front of you, **in the file, where it happened**, so you keep or drop each one in a second, and Claude keeps working.
+
+- **See every change in place.** New code is highlighted, removed code shows in red, each worktree has its own color.
+- **Decide per change.** ✓ Accept, ✕ Reject, ask Claude about it, or see why it made it.
+- **Nothing is lost.** Reject is a normal edit (Cmd+Z undoes it), and History can undo any accept or reject.
+- **Your own work stays out.** Only what Claude changed is up for review, never your uncommitted work.
 
 ## Install
 
-You need Node.js 20.19+ (or 22.12+), git, Claude Code (`claude`), and VS Code and/or Cursor.
+You need **git**, **Node.js 20.19+**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**.
 
 ```bash
-git clone <this repo> redline
-cd redline
+git clone https://github.com/GitamShimoni/Redline.git
+cd Redline
 npm run setup
 ```
 
-`npm run setup` builds the extension, installs it into every VS Code and Cursor it finds, turns on rich mode (Cursor-style blocks with real buttons), installs the Claude plugin, and remembers the folder for updates. Then:
+Then **quit your editor completely** (Cmd+Q) and open it again. That's it.
 
-1. **Quit your editor completely** (Cmd+Q on Mac / close every window on Windows & Linux) and open it again. A window reload isn't enough for rich mode.
-2. In Claude sessions that were already open, type `/reload-plugins`.
-3. Optional: Redline sidebar → **Controls** → **Claude usage**.
+> [!TIP]
+> Claude sessions that were already open pick Redline up after you type `/reload-plugins` in them.
 
-**Update:** `git pull && npm run setup`, then quit and reopen the editor. (After rebuilding, Controls → **Editor extension: update** / **Claude plugin: update** can also install from your updates folder.)
+<details>
+<summary><b>What <code>npm run setup</code> does</b></summary>
 
-Without the script: clone this repo (needed for the Claude plugin), install the built `redline-<version>.vsix` via Extensions → `⋯` → **Install from VSIX…**, and point Controls → **Updates folder** to your clone. If anything is missing, the **Controls** panel says so and fixes it in one click.
+<br>
 
-## Every day
+- Builds the extension and installs it into every VS Code and Cursor it finds.
+- Turns on **rich mode** (Cursor-style blocks with real buttons) in those editors.
+- Installs the Redline plugin into Claude Code.
+- Remembers this folder, so updates come from it.
 
-- Run Claude as usual, or start a task in its own worktree: **＋ New task** at the top of the Review panel (`claude --worktree <name>`).
-- **The band above Claude's prompt** follows what Claude is doing:
-  - `Claude is editing · 2 files so far` while it works,
-  - `4 files to review` with each worktree in its color, **Review** (opens the editor) and **Accept all** (asks once more, then accepts; undo it in History),
-  - `✓ All reviewed` when everything is decided.
+It doesn't use sudo, doesn't touch your shell profile, and downloads nothing but npm packages.
 
-  Under it, one line says what Claude did (its own summary of the turn). **▾ / ▸** shows or hides that line.
+</details>
 
-- **In the editor:** each change has its block. The review bar at the bottom right moves between changes and files; when a file is done, the next one opens.
-- **Reviews waiting elsewhere:** on a file with nothing to review, a banner above its first line lists each worktree waiting (click one to review it), **Continue review ›**, and **⏸** to pause one (rich mode).
-- **Pause a review:** a paused worktree is skipped by next / previous file, auto-advance and the banner; its changes still show when you open its files. Pause / resume with ⏸ / ▶ on its row in the Review panel, or tick the ones to go through with **Choose which reviews to go through** (panel title or command palette). Every window sees the same.
-- **The Redline sidebar:** **Review** (repository → session → file → change, with counts and risk), **History**, **Pull requests** (→ main and → staging), **Worktrees** (clean up merged ones), **Controls**.
+**Update:** `git pull && npm run setup`, then quit and reopen the editor.
 
-|                         | Mac       | Windows / Linux           |
-| ----------------------- | --------- | ------------------------- |
-| Accept change at cursor | ⌥⌘Y       | Ctrl+Alt+Y                |
-| Reject change at cursor | ⌥⌘N       | Ctrl+Alt+N                |
-| Next / previous change  | ⌥] / ⌥[   | Alt+] / Alt+[             |
-| Next / previous file    | ⌥⇧] / ⌥⇧[ | Alt+Shift+] / Alt+Shift+[ |
-| List of changes         | ⌥⌘R       | Ctrl+Alt+R                |
-| Turn Redline on / off   | ⌥⌘⇧O      | Ctrl+Alt+Shift+O          |
+## How you use it
 
-Markdown and plan files: a rendered preview can't show buttons, so the status bar offers **Review changes in <file>**, which opens the source at the first change.
+**1. Work with Claude as usual.** Just before Claude first edits a file, Redline saves how the file looked. Above Claude's prompt, a band follows along:
 
-## Your own picture in the band
+```text
+◆ Claude is editing ━━ · 2 files
+◆ 4 files to review   [api 3] [web 1]          [Review] [Accept all]
+  ↳ Added discount codes and simplified the subtotal.
+◆ ✓ All reviewed
+```
 
-Controls → **Band picture** → choose an `.svg`, `.png` or `.jpg` (up to about 85 KB; 64×64 is plenty). Or put it at `~/.claude/inline-review/avatar.svg` (or `.png` / `.jpg`) yourself. Claude shows it within 15 seconds. Choose **Back to the Redline mark** to undo.
+**2. Review in your editor.** Click **Review** (or open any changed file). Each change has its own row of buttons:
 
-## In Claude
+| Button | What it does |
+| --- | --- |
+| **✓ Accept** | Keeps the change. Your file isn't touched; Redline just stops asking about it. |
+| **✕ Reject** | Puts the old lines back, as a normal edit you can undo with Cmd+Z. |
+| **Ask** | Opens a thread on this change: ask Claude about it, or ask it to fix something. |
+| **Why** | Shows what you asked and what Claude said when it made the change. |
+| **⌄ N removed** | Shows the lines Claude removed, in red, right under the new code. |
 
-`/redline` shows what's pending, `/redline open` opens the editor, `/redline editor cursor|code` picks which one, `/redline off|on` is the switch.
+<p align="center">
+  <img src="docs/images/removed-lines.png" alt="Lines Claude removed shown in red under the new code, with Accept, Reject, Ask, Why and Diff above each change" width="100%">
+</p>
 
-## Turn it off
+**3. Move on.** The bar at the bottom jumps to the next change and the next file, and opens the next file when one is done. **Accept all** in Claude's band takes everything at once, and you can still undo it from History.
 
-One switch turns Redline off in the editor and in Claude at once: `/redline off`, the ⏻ button in the sidebar, or ⌥⌘⇧O. Nothing in git or your files changes.
+> [!NOTE]
+> The screenshots show the classic look. With rich mode on (the default after setup), the same buttons and red rows are drawn as Cursor-style blocks inside the file.
+
+### The Redline sidebar
+
+| Panel | What's in it |
+| --- | --- |
+| **Review** | Repository → worktree → Claude session → file → change, with counts. Click to jump. |
+| **History** | Every accept and reject, each with **↶ Undo**. |
+| **Pull Requests** | Open PRs per repo (needs the `gh` CLI), and **Open PR** for a finished worktree. |
+| **Worktrees** | Your worktrees with their status, and one-click cleanup of merged ones. |
+| **Controls** | On / off, updates, rich mode, Claude usage, and your picture in the band. |
+
+### In Claude
+
+| Command | What it does |
+| --- | --- |
+| `/redline` | What's waiting for review |
+| `/redline open` | Open the review in your editor |
+| `/redline editor cursor` · `code` | Choose which editor opens |
+| `/redline off` · `on` | Turn Redline off or on, in Claude and the editor together |
+
+## Keyboard shortcuts
+
+| | Mac | Windows / Linux |
+| --- | --- | --- |
+| Accept the change at the cursor | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>Y</kbd> | <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Y</kbd> |
+| Reject the change at the cursor | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd> | <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd> |
+| Next / previous change | <kbd>⌥</kbd><kbd>]</kbd> / <kbd>⌥</kbd><kbd>[</kbd> | <kbd>Alt</kbd><kbd>]</kbd> / <kbd>Alt</kbd><kbd>[</kbd> |
+| Next / previous file | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>]</kbd> / <kbd>⌥</kbd><kbd>⇧</kbd><kbd>[</kbd> | <kbd>Alt</kbd><kbd>Shift</kbd><kbd>]</kbd> / <kbd>Alt</kbd><kbd>Shift</kbd><kbd>[</kbd> |
+| List of all changes | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>R</kbd> | <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>R</kbd> |
+| Turn Redline on / off | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>⇧</kbd><kbd>O</kbd> | <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>O</kbd> |
+
+## How it works
+
+Redline has two parts that talk through files only:
+
+- **The Claude Code plugin** (`claude-plugin/`) saves a copy of each file just before Claude's first edit to it: the **baseline**. It also notes why each change was made, and shows the band above the prompt.
+- **The editor extension** (this repo) compares each file with its baseline and draws the difference.
+
+```text
+pending  =  file now ≠ its baseline
+accept   =  move the baseline forward (your file isn't touched)
+reject   =  write the baseline lines back (undoable)
+```
+
+Everything stays on your machine, inside each repo's `.git/inline-review/` and `~/.claude/inline-review/`. Nothing is committed, pushed or sent anywhere.
+
+## FAQ
+
+<details>
+<summary><b>I don't see the Accept / Reject buttons</b></summary>
+
+<br>
+
+Make sure the file is one Claude changed in this session (the status bar shows how many files are waiting). If you just installed, **quit the editor completely** and reopen it; reloading the window isn't enough for rich mode. Redline → **Controls** shows what's missing and fixes it in one click.
+
+</details>
+
+<details>
+<summary><b>The band doesn't show above Claude's prompt</b></summary>
+
+<br>
+
+It appears once Claude edits a file. In sessions that were open before you installed, type `/reload-plugins`. In Claude Desktop, start a new session.
+
+</details>
+
+<details>
+<summary><b>Does it stage or commit anything?</b></summary>
+
+<br>
+
+It never commits. Accept also stages the change in git only when git's staged version still matches the old one (setting: `redline.stageOnAccept`), so your own staging is never overwritten.
+
+</details>
+
+<details>
+<summary><b>Can I put my own picture in the band?</b></summary>
+
+<br>
+
+Redline → **Controls** → **Band picture**, and pick an `.svg`, `.png` or `.jpg` (64×64 is plenty). **Back to the Redline mark** undoes it.
+
+</details>
+
+<details>
+<summary><b>How do I turn it off?</b></summary>
+
+<br>
+
+`/redline off` in Claude, the ⏻ button in the sidebar, or <kbd>⌥</kbd><kbd>⌘</kbd><kbd>⇧</kbd><kbd>O</kbd>. One switch covers Claude and the editor, and nothing in git or your files changes.
+
+</details>
+
+<details>
+<summary><b>Install without the script</b></summary>
+
+<br>
+
+Clone this repo (the Claude plugin installs from it), run `npm ci && npm run package`, and install the `redline-<version>.vsix` it makes via Extensions → `⋯` → **Install from VSIX…**. Then open Redline → **Controls**, which installs the Claude plugin and turns on rich mode.
+
+</details>
 
 ## Develop
 
 ```bash
 npm ci
 npm run check      # lint, format, types, tests
-npm run package    # redline-<version>.vsix
+npm run package    # builds redline-<version>.vsix
 ```
+
+Press <kbd>F5</kbd> in VS Code to run the extension from source. [`CLAUDE.md`](CLAUDE.md) describes the architecture and the rules the code keeps.
+
+## License
+
+[MIT](LICENSE) © Gitam Shimoni
