@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bandText, firstChangedLine, resolveGitPath, summarize } from '../../claude-plugin/hooks/summary.js'
+import { bandText, firstChangedLine, resolveGitPath, summarize, userText } from '../../claude-plugin/hooks/summary.js'
 
 describe('mod summary', () => {
   it('counts files from numstat and untracked, binary once', () => {
@@ -21,5 +21,13 @@ describe('mod summary', () => {
     expect(resolveGitPath('/r', '/wt/.git/worktrees/x/inline-review/active')).toBe(
       '/wt/.git/worktrees/x/inline-review/active',
     )
+  })
+  it('keeps only what the person typed, without the system-reminder blocks Claude Desktop puts in front', () => {
+    const desktop =
+      '<system-reminder>\nYou are operating in a git worktree.\n</system-reminder>\n<system-reminder>more</system-reminder>\nfix the title bug'
+    expect(userText(desktop)).toBe('fix the title bug')
+    expect(userText('plain prompt')).toBe('plain prompt')
+    expect(userText('<system-reminder>only a reminder</system-reminder>')).toBe('')
+    expect(userText('<system-reminder>cut off before its end')).toBe('')
   })
 })

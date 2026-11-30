@@ -34,6 +34,14 @@ Worktrees and agents never hand out a build of their own. When work is done and 
 - `claude-plugin/hooks/band.js` — the band above the prompt, pure (`bandView`, pictures, summaries); unit-tested with a check that only documented element props are used.
 - `claude-plugin/` — Claude Code mod. Every `$` use must be in a top-level function of `hooks/register.js`. Pure helpers in `hooks/summary.js`. Never `await $.ui.open`; never let a hook failure block the turn.
 
+## Claude Desktop gotchas (learned the hard way)
+
+- **Claude Code validates `ui.render` trees per surface, and drops the whole band when one fails.** The terminal and VS Code accept trees that Desktop refuses, so "works in VS Code" proves nothing for Desktop. Known rule: the host's own node (what `next(e)` returns) must not sit under a `Box` with layout props like `minWidth` (the band vanished in Desktop for this until 1.0.13). Wrap it with `flexDirection` only; `test/mod/register.test.ts` guards this.
+- **Check a Desktop render for real:** run Desktop's bundled CLI (`~/Library/Application Support/Claude/claude-code/<version>/…/MacOS/claude`) with `-p --input-format stream-json --output-format stream-json --verbose --debug-file <f> --plugin-dir <worktree>/claude-plugin`, make an edit, then send a `control_request` `{subtype: 'ui_render', surface: 'desktop', component: 'AbovePrompt', instance_id: 'above-prompt', props: {}}`. A refused tree shows up in the debug file as `ui.render hook skipped: returned the wrong shape`.
+- **Desktop loads the plugin from the marketplace folder** (`~/Documents/redline/claude-plugin`), not from `~/.claude/plugins/cache/`. Edits to the cache do nothing.
+- **Desktop puts `<system-reminder>` blocks in front of the prompt text** in `prompt.submit`. Read what the person typed through `userText()` (`hooks/summary.js`), never `e.text` directly.
+- **Desktop creates session worktrees in `<repo>/.claude/worktrees/`.** Keep `.claude/**` in `.vscodeignore`, or the `.vsix` swallows every worktree (1.0.13 was 194 MB).
+
 ## Invariants
 
 - Accept never writes the working file: it moves the baseline (`src/review/baselines.ts`), and stages only when git's index equals the old baseline (`stageOnAccept`), via an index blob, never `git add`.

@@ -36,6 +36,17 @@ export function firstChangedLine(diffU0) {
   return m ? Math.max(1, Number(m[1])) : 1
 }
 
+/**
+ * What the person typed: a prompt without the `<system-reminder>` blocks Claude Desktop puts in front of it
+ * (an unclosed block runs to the end). Trimmed; '' when nothing else is left.
+ * @param {string} text
+ */
+export function userText(text) {
+  return String(text ?? '')
+    .replace(/<system-reminder>[\s\S]*?(<\/system-reminder>|$)/g, '')
+    .trim()
+}
+
 /** Resolves git's --git-path answer (relative to the repo root unless absolute). */
 export function resolveGitPath(root, p) {
   const t = p.trim()

@@ -7,7 +7,7 @@
 // Mods rule: `$` may only be used in functions declared at the top level of this file.
 // Every hook catches its own failures and calls next, so Claude's turn is never blocked by us.
 
-import { bandText } from './summary.js'
+import { bandText, userText } from './summary.js'
 import { avatarSource, bandView, DEFAULT_MARK, summaryOf } from './band.js'
 import { lastAssistantText, whyRecord } from './lib/why.js'
 import { messagePrompt, notesContext, undelivered } from './lib/inbox.js'
@@ -865,10 +865,11 @@ export function register(on) {
 
   on('prompt.submit', async ($, e, next) => {
     try {
-      if (e.text && !OWN_PROMPT.test(e.text)) {
-        S.prompt = e.text
+      const typed = userText(e.text)
+      if (typed && !OWN_PROMPT.test(typed)) {
+        S.prompt = typed
         if (!S.title) {
-          S.title = e.text.replace(/\s+/g, ' ').trim().slice(0, 80)
+          S.title = typed.replace(/\s+/g, ' ').trim().slice(0, 80)
           heartbeat($).catch((err) => logError($, 'heartbeat', err))
         }
       }
