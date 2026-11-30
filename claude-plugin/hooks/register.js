@@ -905,8 +905,8 @@ export function register(on) {
     }
     if (!line) return next(e)
     const below = await next(e)
-    return below
-      ? $.ui.resolve(e).Box({ flexDirection: 'column', minWidth: 0, flexShrink: 1, children: [line, below] })
-      : line
+    // No layout props beyond the direction: Claude Code refuses (and drops) a tree with the host's own
+    // node under a Box that has minWidth, which hid the band in Claude Desktop
+    return below ? $.ui.resolve(e).Box({ flexDirection: 'column', children: [line, below] }) : line
   })
 }

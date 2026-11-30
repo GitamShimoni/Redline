@@ -318,4 +318,25 @@ describe('the band above the prompt', () => {
     expect(String(mark.props.source)).toContain('viewBox="0 0 64 64"')
     expect(String(mark.props.source)).toContain('<circle')
   })
+  it("stacks over the host's own content without layout props Claude Code refuses around it", async () => {
+    // Claude Code drops the whole band when the host's node (an engine node) sits under a Box with minWidth
+    const { home, r, wt } = setup()
+    const h = await host(home, r.root)
+    await h.fire('session.start', {})
+    await h.fire(
+      'tool.call',
+      { tool: 'Edit', file_path: path.join(wt, 'a.txt'), new_string: 'claude' },
+      (x) => (writeFileSync(path.join(wt, 'a.txt'), 'claude\n'), x ?? {}),
+    )
+    await h.fire('turn.complete', {})
+    const engine = { type: 'engine', ref: 1 }
+    const out = (await h.fire('ui.render', { component: 'AbovePrompt', surface: 'desktop' }, () => engine)) as {
+      type: string
+      props: Record<string, unknown>
+    }
+    expect(out.type).toBe('Box')
+    expect((out.props.children as unknown[]).at(-1)).toBe(engine)
+    expect(out.props).not.toHaveProperty('minWidth')
+    expect(out.props).not.toHaveProperty('flexShrink')
+  })
 })
