@@ -14,6 +14,16 @@ export function newerVersion(a: string, b: string): boolean {
   return false
 }
 
+/**
+ * The Claude plugin version to offer: the newer of the Redline clone's (null without a clone) and the one this
+ * extension was built with, so a store install still learns about plugin updates.
+ */
+export function latestPlugin(fromSource: string | null, bundled: string | null): string | null {
+  if (!fromSource) return bundled
+  if (!bundled) return fromSource
+  return newerVersion(bundled, fromSource) ? bundled : fromSource
+}
+
 /** The installed version of the Claude plugin, from Claude Code's installed_plugins.json (any of its formats). */
 export function installedPluginVersion(json: string | null, id = PLUGIN): string | null | undefined {
   if (!json) return undefined

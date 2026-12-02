@@ -122,6 +122,12 @@ describe('controls', () => {
       installedPluginVersion(JSON.stringify({ version: 2, plugins: { 'redline@redline': [{ version: '0.5.0' }] } })),
     ).toBe('0.5.0')
     expect(installedPluginVersion('{"plugins":{}}')).toBeUndefined()
+    const { latestPlugin } = await import('../../src/ui/controlsModel')
+    expect(latestPlugin(null, '1.0.9')).toBe('1.0.9')
+    expect(latestPlugin('1.0.8', null)).toBe('1.0.8')
+    expect(latestPlugin('1.0.8', '1.0.9')).toBe('1.0.9')
+    expect(latestPlugin('1.0.10', '1.0.9')).toBe('1.0.10')
+    expect(latestPlugin(null, null)).toBeNull()
     const { snapshotFromApi } = await import('../../src/ui/controlsModel')
     expect(
       snapshotFromApi({ five_hour: { utilization: 35, resets_at: '2026-02-06T22:00:00+00:00' }, seven_day: null }, 1),

@@ -14,12 +14,16 @@ import { config, isKilled, type ReviewStore } from './store'
 import {
   GITHUB_MARKETPLACE,
   installedPluginVersion,
+  latestPlugin,
   newerVersion,
   newestVsix,
   OLD_PLUGIN,
   PLUGIN,
 } from './controlsModel'
 const EXTENSION_ID = 'gitam.redline'
+/** The Claude plugin version this build ships with (esbuild.mjs reads it from claude-plugin/) */
+declare const __REDLINE_PLUGIN_VERSION__: string
+const BUNDLED_PLUGIN = typeof __REDLINE_PLUGIN_VERSION__ === 'string' ? __REDLINE_PLUGIN_VERSION__ : null
 const quitHint = () => (process.platform === 'darwin' ? 'Cmd+Q' : 'close every window')
 
 interface Status {
@@ -114,6 +118,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     } catch {
       pluginLatest = null
     }
+    pluginLatest = latestPlugin(pluginLatest, BUNDLED_PLUGIN)
     const names = source ? await fs.readdir(source).catch(() => [] as string[]) : []
     const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home(), '.claude')
     const plugins = path.join(claudeDir, 'plugins')
@@ -572,11 +577,22 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
   })
 
   // The editor works alone, but the band, the snapshots before each edit and Accept all need the Claude plugin:
-  // offer it once per version when it's missing
+  // offer it once per version when it's missing, and an update once per version when it's older than this build's
   const offerPlugin = async () => {
     if (isKilled()) return
     const s = await status()
-    if (s.plugin !== undefined || ctx.globalState.get('redline.pluginOffered') === s.ext) return
+    if (ctx.globalState.get('redline.pluginOffered') === s.ext) return
+    if (s.plugin && s.pluginLatest && newerVersion(s.pluginLatest, s.plugin)) {
+      await ctx.globalState.update('redline.pluginOffered', s.ext)
+      const pick = await vscode.window.showInformationMessage(
+        `Redline: a newer Claude plugin is ready (${s.plugin} → ${s.pluginLatest}).`,
+        'Update plugin',
+        'Later',
+      )
+      if (pick === 'Update plugin') await vscode.commands.executeCommand('redline.installPlugin')
+      return
+    }
+    if (s.plugin !== undefined) return
     const pick = await vscode.window.showInformationMessage(
       'Redline needs its Claude Code plugin: it saves each file before Claude edits it, so the edit shows up here.',
       'Install plugin',

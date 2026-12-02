@@ -1,6 +1,9 @@
 import * as esbuild from 'esbuild'
+import { readFileSync } from 'node:fs'
 
 const watch = process.argv.includes('--watch')
+// The Claude plugin version this extension ships with: a store install (no Redline clone) offers it as the update
+const pluginVersion = JSON.parse(readFileSync('claude-plugin/.claude-plugin/plugin.json', 'utf8')).version
 const ctx = await esbuild.context({
   entryPoints: ['src/extension.ts'],
   bundle: true,
@@ -9,6 +12,7 @@ const ctx = await esbuild.context({
   format: 'cjs',
   target: 'node18',
   external: ['vscode'],
+  define: { __REDLINE_PLUGIN_VERSION__: JSON.stringify(pluginVersion) },
   sourcemap: true,
   minify: !watch,
   logLevel: 'info',

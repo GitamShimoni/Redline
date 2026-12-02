@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.23 (2026-12-02)
+
+- The Claude plugin updates with the extension: when Redline updates and its plugin is newer than yours, it offers to update it, and Controls shows "Claude plugin: update".
+
+## 1.0.22 (2026-12-02)
 
 - Install from the VS Code Marketplace or Open VSX. Without a Redline clone on your computer, Controls installs the Claude plugin from GitHub, and the editor updates the extension.
 
