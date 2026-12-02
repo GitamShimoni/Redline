@@ -217,12 +217,7 @@ npm run check      # lint, format, types, tests
 npm run package    # builds redline-<version>.vsix
 ```
 
-To publish a release (from the main checkout, after `npm run ship`), with `VSCE_PAT` and `OVSX_PAT` set:
-
-```bash
-npm run publish:vscode    # Visual Studio Marketplace
-npm run publish:openvsx   # Open VSX, for Cursor
-```
+To publish a release to the Marketplace and Open VSX, follow [`RELEASING.md`](RELEASING.md).
 
 Press <kbd>F5</kbd> in VS Code to run the extension from source. [`CLAUDE.md`](CLAUDE.md) describes the architecture and the rules the code keeps.
 

@@ -21,3 +21,4 @@ CLAUDE.md
 .gitignore
 !media/**
 !dist/snapshot.mjs
+RELEASING.md
