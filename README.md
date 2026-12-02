@@ -43,7 +43,7 @@ You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)**
 
 ### From the extension store
 
-1. Install **Redline**: search for it in the Extensions view. VS Code gets it from the Visual Studio Marketplace, Cursor from Open VSX.
+1. Install **Redline Inline Review**: search for it in the Extensions view. VS Code gets it from the Visual Studio Marketplace, Cursor from Open VSX.
 2. Click **Install plugin** when Redline asks. This adds the Redline plugin to Claude Code, from this GitHub repo.
 3. Open Redline → **Controls** → **Rich mode** to get the real Accept / Reject buttons, then quit your editor completely (Cmd+Q) and open it again.
 
@@ -205,7 +205,7 @@ Redline → **Controls** → **Band picture**, and pick an `.svg`, `.png` or `.j
 
 <br>
 
-Clone this repo (the Claude plugin installs from it), run `npm ci && npm run package`, and install the `redline-<version>.vsix` it makes via Extensions → `⋯` → **Install from VSIX…**. Then open Redline → **Controls**, which installs the Claude plugin and turns on rich mode.
+Clone this repo (the Claude plugin installs from it), run `npm ci && npm run package`, and install the `redline-inline-review-<version>.vsix` it makes via Extensions → `⋯` → **Install from VSIX…**. Then open Redline → **Controls**, which installs the Claude plugin and turns on rich mode.
 
 </details>
 
@@ -214,7 +214,7 @@ Clone this repo (the Claude plugin installs from it), run `npm ci && npm run pac
 ```bash
 npm ci
 npm run check      # lint, format, types, tests
-npm run package    # builds redline-<version>.vsix
+npm run package    # builds redline-inline-review-<version>.vsix
 ```
 
 To publish a release to the Marketplace and Open VSX, follow [`RELEASING.md`](RELEASING.md).

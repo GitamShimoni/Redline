@@ -20,7 +20,7 @@ import {
   OLD_PLUGIN,
   PLUGIN,
 } from './controlsModel'
-const EXTENSION_ID = 'gitam.redline'
+const EXTENSION_ID = 'gitam.redline-inline-review'
 /** The Claude plugin version this build ships with (esbuild.mjs reads it from claude-plugin/) */
 declare const __REDLINE_PLUGIN_VERSION__: string
 const BUNDLED_PLUGIN = typeof __REDLINE_PLUGIN_VERSION__ === 'string' ? __REDLINE_PLUGIN_VERSION__ : null
@@ -443,7 +443,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     const s = await status()
     if (!s.vsix) {
       const p = await vscode.window.showInformationMessage(
-        s.source ? `No redline-*.vsix in ${s.source}.` : 'No updates folder configured yet.',
+        s.source ? `No redline-inline-review-*.vsix in ${s.source}.` : 'No updates folder configured yet.',
         'Choose folder',
       )
       if (p) await vscode.commands.executeCommand('redline.chooseSourceFolder')

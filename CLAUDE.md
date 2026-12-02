@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Product name: **Redline** (extension id `gitam.redline`, plugin `redline@redline`, command ids and settings `redline.*`). Data folders keep their old names on purpose: `~/.claude/inline-review/` and `<git dir>/inline-review/` (renaming them would break existing baselines and the status-line script).
+Product name: **Redline** (extension id `gitam.redline-inline-review`, renamed from `gitam.redline` because the Marketplace already had a "redline"; plugin `redline@redline`, command ids and settings `redline.*`). Data folders keep their old names on purpose: `~/.claude/inline-review/` and `<git dir>/inline-review/` (renaming them would break existing baselines and the status-line script).
 
 Redline: a VS Code / Cursor extension that shows Claude's pending changes inline, Cursor-agent style, with Accept / Reject per change. **Accepted = the baseline**: a copy of each file taken by the Claude plugin just before Claude's first edit (`<git dir>/inline-review/baselines.json` + `baselines/<key>`). Pending = baseline ≠ file now. Plus a tiny Claude Code mod in `claude-plugin/` that shows "N files to review" above the prompt.
 
@@ -13,7 +13,7 @@ npm ci
 npm run check      # lint + format:check + typecheck + tests (run before finishing)
 npm test           # vitest: core, git (real git in temp repos), actions, model, UI planners, mod helpers
 npm run build      # esbuild -> dist/extension.js
-npm run package    # .vsix (install: code --install-extension redline-*.vsix; Cursor: Install from VSIX)
+npm run package    # .vsix (install: code --install-extension redline-inline-review-*.vsix; Cursor: Install from VSIX)
 ```
 
 Debug in VS Code: open this folder, F5 ("Run Extension" with `--extensionDevelopmentPath=${workspaceFolder}`), after `npm run build` or `npm run watch`.

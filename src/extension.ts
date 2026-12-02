@@ -10,8 +10,22 @@ import { Sidebar } from './ui/sidebar'
 import { ReviewStore } from './ui/store'
 import { Threads } from './ui/threads'
 import { Insets, registerRichModeSetup } from './ui/insets'
+import { OLD_EXTENSION_ID } from './ui/controlsModel'
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
+  // Redline used to be gitam.redline: with both installed every command is registered twice, so remove the old one.
+  // Asked first thing, before anything here can fail on a command the old one already registered
+  if (vscode.extensions.getExtension(OLD_EXTENSION_ID))
+    void vscode.window
+      .showWarningMessage(
+        'The old Redline extension is still installed next to this one. Remove it, then reload the window.',
+        'Remove old Redline',
+      )
+      .then(async (pick) => {
+        if (pick !== 'Remove old Redline') return
+        await vscode.commands.executeCommand('workbench.extensions.uninstallExtension', OLD_EXTENSION_ID)
+        await vscode.commands.executeCommand('workbench.action.reloadWindow')
+      })
   const log = vscode.window.createOutputChannel('Redline')
   const store = new ReviewStore(log)
   const files = { scheme: 'file' }

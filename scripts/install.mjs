@@ -20,7 +20,7 @@ process.removeAllListeners('warning')
 const { argvPath, withProposedApi } = await import('../claude-plugin/hooks/lib/argv.js')
 const { FILES, userDir } = await import('../claude-plugin/hooks/lib/paths.js')
 
-const EXTENSION_ID = 'gitam.redline'
+const EXTENSION_ID = 'gitam.redline-inline-review'
 const PLUGIN = 'redline@redline'
 const repo = dirname(dirname(fileURLToPath(import.meta.url)))
 const home = homedir()
@@ -65,7 +65,7 @@ function which(names) {
 
 step('1/4  Editor extension')
 const version = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version
-const vsix = join(repo, `redline-${version}.vsix`)
+const vsix = join(repo, `redline-inline-review-${version}.vsix`)
 // Always rebuilt: after a git pull the code can be new while the version (and so the file name) isn't
 const npm = win ? 'npm.cmd' : 'npm'
 const mtime = (p) => (existsSync(p) ? statSync(p).mtimeMs : 0)
@@ -80,7 +80,7 @@ if (!run(npm, ['run', 'package'], { quiet: true }) && !run(npm, ['run', 'package
   console.error('\nCould not build the extension. Fix the error above and run `npm run setup` again.')
   process.exit(1)
 }
-ok(`redline-${version}.vsix`)
+ok(`redline-inline-review-${version}.vsix`)
 
 // ---------- 2. install into each editor + rich mode ----------
 
@@ -126,6 +126,8 @@ const done = new Set()
 for (const app of apps) {
   if (done.has(app.name) || !app.cli || !existsSync(app.cli)) continue
   done.add(app.name)
+  // Redline was gitam.redline before the Marketplace rename: two copies would register every command twice
+  run(app.cli, ['--uninstall-extension', 'gitam.redline'], { quiet: true })
   if (!run(app.cli, ['--install-extension', vsix, '--force'], { quiet: true })) {
     problems.push(`Installing into ${app.name} failed: in ${app.name}, Extensions → ⋯ → Install from VSIX… → ${vsix}`)
     warn(app.name + ': install failed')

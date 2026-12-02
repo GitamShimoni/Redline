@@ -38,11 +38,14 @@ export function installedPluginVersion(json: string | null, id = PLUGIN): string
   }
 }
 
-/** The newest redline-<version>.vsix in a folder. */
+/** The extension's id before it was renamed for the Marketplace ("redline" was taken there) */
+export const OLD_EXTENSION_ID = 'gitam.redline'
+
+/** The newest redline-inline-review-<version>.vsix in a folder. */
 export function newestVsix(names: string[]): { name: string; version: string } | undefined {
   let best: { name: string; version: string } | undefined
   for (const name of names) {
-    const m = /^redline-(\d+\.\d+\.\d+)\.vsix$/.exec(name)
+    const m = /^redline-inline-review-(\d+\.\d+\.\d+)\.vsix$/.exec(name)
     if (m && (!best || newerVersion(m[1]!, best.version))) best = { name, version: m[1]! }
   }
   return best

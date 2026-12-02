@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.25 (2026-12-02)
+
+- New store name, **Redline Inline Review** (id `gitam.redline-inline-review`): "Redline" was already taken on the Marketplace. Commands, settings, the Claude plugin and your reviews don't change. If the old Redline is still installed, Redline offers to remove it.
+
 ## 1.0.23 (2026-12-02)
 
 - The Claude plugin updates with the extension: when Redline updates and its plugin is newer than yours, it offers to update it, and Controls shows "Claude plugin: update".

@@ -302,7 +302,7 @@ export class Insets implements vscode.Disposable {
   }
 }
 
-const EXTENSION_ID = 'gitam.redline'
+const EXTENSION_ID = 'gitam.redline-inline-review'
 
 /** Files reviewed as a whole (no lines to show), and what their block says. */
 export const WHOLE_FILE: Record<string, string> = {

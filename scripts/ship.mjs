@@ -3,7 +3,7 @@
 // 1. This worktree must be committed, and the source folder's main checkout must be clean.
 // 2. Merges this branch into main there (stops on a conflict, leaving main as it was).
 // 3. Runs the checks, bumps the patch version (and the Claude plugin's, when the plugin changed), commits it.
-// 4. Builds redline-<version>.vsix there, where Controls → "Editor extension: update" picks it up.
+// 4. Builds redline-inline-review-<version>.vsix there, where Controls → "Editor extension: update" picks it up.
 //
 // REDLINE_HOME overrides the folder. Nothing is pushed.
 import { execFileSync } from 'node:child_process'

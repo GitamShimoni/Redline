@@ -1,6 +1,6 @@
 {
-  "name": "redline",
-  "displayName": "Redline",
+  "name": "redline-inline-review",
+  "displayName": "Redline Inline Review",
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
   "version": "1.0.24",
   "publisher": "gitam",
@@ -790,8 +790,8 @@
     "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --skip-license",
     "setup": "node scripts/install.mjs",
     "ship": "node scripts/ship.mjs",
-    "publish:vscode": "npm run package && vsce publish --packagePath redline-$npm_package_version.vsix --allow-proposed-apis editorInsets",
-    "publish:openvsx": "npm run package && npx --yes ovsx publish redline-$npm_package_version.vsix"
+    "publish:vscode": "npm run package && vsce publish --packagePath redline-inline-review-$npm_package_version.vsix --allow-proposed-apis editorInsets",
+    "publish:openvsx": "npm run package && npx --yes ovsx publish redline-inline-review-$npm_package_version.vsix"
   },
   "dependencies": {
     "diff": "^7.0.0"

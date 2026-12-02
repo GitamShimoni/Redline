@@ -13,6 +13,8 @@ The extension carries the plugin version it was built with (`__REDLINE_PLUGIN_VE
 
 Teammates who installed from a clone (`npm run setup`) keep updating from that clone, through Redline → Controls.
 
+The extension id is `gitam.redline-inline-review` ("redline" was taken on the Marketplace). Copies from before the rename are `gitam.redline`, and their Controls panel can't find the renamed `.vsix`: those teammates run `git pull && npm run setup` once, which removes the old extension and installs the new one.
+
 ## One-time setup
 
 1. **VS Code Marketplace**: a publisher with the ID in `package.json` (`publisher`), created at <https://marketplace.visualstudio.com/manage>.
@@ -51,7 +53,7 @@ Tokens expire (the Azure one after a year at most). When `verify-pat` fails, mak
    npm run ship
    ```
 
-   It merges the branch into `main` in the main checkout, runs the checks, bumps the version (and the plugin's when `claude-plugin/` changed), commits, and builds `redline-<version>.vsix`. It stops without changing anything if there is uncommitted work or a merge conflict.
+   It merges the branch into `main` in the main checkout, runs the checks, bumps the version (and the plugin's when `claude-plugin/` changed), commits, and builds `redline-inline-review-<version>.vsix`. It stops without changing anything if there is uncommitted work or a merge conflict.
 
 3. **Push `main`**, so the plugin update is on GitHub:
 

@@ -117,7 +117,10 @@ describe('controls', () => {
     const { installedPluginVersion, newestVsix, newerVersion } = await import('../../src/ui/controlsModel')
     expect(newerVersion('0.10.0', '0.9.1')).toBe(true)
     expect(newerVersion('0.9.1', '0.9.1')).toBe(false)
-    expect(newestVsix(['redline-0.9.0.vsix', 'redline-0.10.0.vsix', 'x.vsix'])?.version).toBe('0.10.0')
+    expect(
+      newestVsix(['redline-inline-review-0.9.0.vsix', 'redline-inline-review-0.10.0.vsix', 'redline-0.11.0.vsix'])
+        ?.version,
+    ).toBe('0.10.0')
     expect(
       installedPluginVersion(JSON.stringify({ version: 2, plugins: { 'redline@redline': [{ version: '0.5.0' }] } })),
     ).toBe('0.5.0')
