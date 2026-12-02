@@ -2,7 +2,7 @@
   "name": "redline-inline-review",
   "displayName": "Redline Inline Review",
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
-  "version": "1.0.24",
+  "version": "1.0.25",
   "publisher": "gitam",
   "license": "MIT",
   "repository": {
