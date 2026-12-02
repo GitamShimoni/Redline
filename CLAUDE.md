@@ -54,6 +54,7 @@ Worktrees and agents never hand out a build of their own. When work is done and 
 ## Releasing
 
 - Bump `version` in `package.json` for every editor change, and in `claude-plugin/.claude-plugin/plugin.json` for every change under `claude-plugin/`: Claude Code caches the plugin by version, so an unbumped change never reaches anyone.
+- Public releases: after `npm run ship`, run `npm run publish:vscode` and `npm run publish:openvsx` in `~/Documents/redline` (tokens in `VSCE_PAT` / `OVSX_PAT`). The Marketplace needs `--allow-proposed-apis editorInsets` (rich mode). A store install has no Redline clone: Controls then installs the Claude plugin from the GitHub marketplace `GitamShimoni/Redline` and hides the updates folder. Add a line to `CHANGELOG.md` for every user-facing change.
 - Teammates install and update with `npm run setup` (`scripts/install.mjs`): it rebuilds, installs into every VS Code / Cursor found, turns on rich mode, installs the plugin, and writes the clone's path to `~/.claude/inline-review/source` (the Controls panel's updates folder).
 
 ## Conventions

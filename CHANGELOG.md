@@ -1,0 +1,30 @@
+# Changelog
+
+## Unreleased
+
+- Install from the VS Code Marketplace or Open VSX. Without a Redline clone on your computer, Controls installs the Claude plugin from GitHub, and the editor updates the extension.
+
+## 1.0.21 (2026-11-30)
+
+- Claude Desktop shows the band above the prompt.
+- Session titles show what you typed, not Desktop's hidden notes.
+- Real screenshots and a simpler README.
+
+## 1.0.4 to 1.0.20 (2026-11-29)
+
+- Cursor-style review: each change is a block in the file, with the removed lines in red and Accept / Reject on top.
+- One-step setup (`npm run setup`) and `npm run ship`.
+- Pause a review, and see reviews waiting in other worktrees.
+- Remove a worktree from the Review panel.
+- Deleted files open as their old text, with Accept / Reject.
+
+## 1.0.0 (2026-11-25)
+
+- New name: Redline.
+- The band above Claude's prompt follows Claude: editing, files to review with Accept all and a one-line summary, all reviewed.
+- Your own picture in the band.
+- Controls panel: setup, updates, on / off, Claude usage.
+- Baselines (a copy of each file before Claude's first edit), History with Undo, and New task in a new worktree.
+- Review panel: repository, worktree, session, file, change.
+- Rich mode: real inline blocks with buttons (VS Code's proposed `editorInsets` API).
+- Ask and Fix threads, Why, Open PR, worktree colors.

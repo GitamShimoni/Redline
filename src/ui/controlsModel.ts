@@ -1,6 +1,8 @@
 // Pure parts of the Controls panel (no `vscode`), unit-tested.
 
 export const PLUGIN = 'redline@redline'
+/** The plugin marketplace on GitHub: used when the extension came from a store and no Redline clone is here */
+export const GITHUB_MARKETPLACE = 'GitamShimoni/Redline'
 /** The plugin's name before it was Redline: removed when Redline is installed */
 export const OLD_PLUGIN = 'inline-review@inline-review'
 

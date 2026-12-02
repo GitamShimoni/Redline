@@ -11,7 +11,14 @@ import { argvPath } from './insetModel'
 import type { Node } from './sidebarModel'
 import { config, isKilled, type ReviewStore } from './store'
 
-import { installedPluginVersion, newerVersion, newestVsix, OLD_PLUGIN, PLUGIN } from './controlsModel'
+import {
+  GITHUB_MARKETPLACE,
+  installedPluginVersion,
+  newerVersion,
+  newestVsix,
+  OLD_PLUGIN,
+  PLUGIN,
+} from './controlsModel'
 const EXTENSION_ID = 'gitam.redline'
 const quitHint = () => (process.platform === 'darwin' ? 'Cmd+Q' : 'close every window')
 
@@ -21,6 +28,8 @@ interface Status {
   plugin: string | null | undefined
   pluginLatest: string | null
   marketplacePath: string | null
+  /** Claude Code knows a "redline" plugin marketplace (a folder or GitHub) */
+  marketplaceKnown: boolean
   ext: string
   vsix?: { name: string; version: string }
   rich: 'on' | 'restart' | 'off'
@@ -144,6 +153,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       avatar: await avatarFile(),
       pluginLatest,
       marketplacePath: known.redline?.source?.source === 'directory' ? (known.redline.source.path ?? null) : null,
+      marketplaceKnown: !!known.redline,
       ext: String(ctx.extension.packageJSON.version ?? '?'),
       vsix: newestVsix(names),
       rich,
@@ -252,14 +262,23 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
             iconColor: 'warn',
             command: { command: 'redline.updateExtension', args: [] },
           }
-        : {
-            id: 'ext',
-            label: 'Editor extension',
-            description: `✓ ${s.ext}`,
-            icon: 'extensions',
-            iconColor: 'ok',
-            command: { command: 'redline.updateExtension', args: [] },
-          },
+        : s.sourceOk
+          ? {
+              id: 'ext',
+              label: 'Editor extension',
+              description: `✓ ${s.ext}`,
+              icon: 'extensions',
+              iconColor: 'ok',
+              command: { command: 'redline.updateExtension', args: [] },
+            }
+          : {
+              // Installed from the Marketplace / Open VSX: the editor updates it
+              id: 'ext',
+              label: 'Editor extension',
+              description: `✓ ${s.ext} · updates through the Extensions view`,
+              icon: 'extensions',
+              iconColor: 'ok',
+            },
       {
         id: 'reload',
         label: 'Reload window',
@@ -311,15 +330,19 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
         icon: 'output',
         command: { command: 'redline.showLogs', args: [] },
       },
-      {
-        id: 'source',
-        label: 'Updates folder',
-        description: s.sourceOk ? s.source.replace(home(), '~') : 'not found · click to choose',
-        tooltip: 'Where the Claude plugin and the newest .vsix are read from (setting redline.sourceFolder).',
-        icon: 'folder',
-        iconColor: s.sourceOk ? undefined : 'warn',
-        command: { command: 'redline.chooseSourceFolder', args: [] },
-      },
+      // Only for a Redline clone: a store install updates through the editor and GitHub
+      ...(s.sourceOk
+        ? [
+            {
+              id: 'source',
+              label: 'Updates folder',
+              description: s.source.replace(home(), '~'),
+              tooltip: 'Where the Claude plugin and the newest .vsix are read from (setting redline.sourceFolder).',
+              icon: 'folder',
+              command: { command: 'redline.chooseSourceFolder', args: [] },
+            },
+          ]
+        : []),
     ])
   }
 
@@ -344,23 +367,31 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
 
   reg('redline.installPlugin', async () => {
     const s = await status()
-    if (!s.sourceOk) {
-      await vscode.commands.executeCommand('redline.chooseSourceFolder')
-      return
-    }
     const ok = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Installing Redline Claude plugin…' },
       async () => {
-        const claude = (args: string[]) => runTool('claude', args, s.source, { timeoutMs: 60_000 })
+        const claude = (args: string[]) =>
+          runTool('claude', args, s.sourceOk ? s.source : home(), { timeoutMs: 60_000 })
         if (s.oldPlugin) await claude(['plugin', 'uninstall', OLD_PLUGIN])
         if (s.oldMarketplace) await claude(['plugin', 'marketplace', 'remove', 'inline-review'])
-        // If registered from another folder (moved clone), point the marketplace to the current folder
-        if (s.marketplacePath && s.marketplacePath !== s.source)
-          await claude(['plugin', 'marketplace', 'remove', 'redline'])
-        const market =
-          s.marketplacePath === s.source
-            ? await claude(['plugin', 'marketplace', 'update', 'redline'])
-            : await claude(['plugin', 'marketplace', 'add', s.source])
+        let market
+        if (s.sourceOk) {
+          // If registered from another folder (moved clone), point the marketplace to the current folder
+          if (s.marketplacePath && s.marketplacePath !== s.source)
+            await claude(['plugin', 'marketplace', 'remove', 'redline'])
+          market =
+            s.marketplacePath === s.source
+              ? await claude(['plugin', 'marketplace', 'update', 'redline'])
+              : await claude(['plugin', 'marketplace', 'add', s.source])
+        } else {
+          // No Redline clone here (installed from a store): the plugin comes from GitHub. A folder marketplace
+          // whose clone is gone can't update, so it's replaced
+          if (s.marketplacePath) await claude(['plugin', 'marketplace', 'remove', 'redline'])
+          market =
+            s.marketplaceKnown && !s.marketplacePath
+              ? await claude(['plugin', 'marketplace', 'update', 'redline'])
+              : await claude(['plugin', 'marketplace', 'add', GITHUB_MARKETPLACE])
+        }
         if (market.missing) {
           void vscode.window.showErrorMessage(
             'Redline: could not find the `claude` CLI. Install Claude Code first, then try again.',
@@ -548,15 +579,12 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     if (s.plugin !== undefined || ctx.globalState.get('redline.pluginOffered') === s.ext) return
     const pick = await vscode.window.showInformationMessage(
       'Redline needs its Claude Code plugin: it saves each file before Claude edits it, so the edit shows up here.',
-      s.sourceOk ? 'Install plugin' : 'Choose the Redline folder',
+      'Install plugin',
       'Later',
     )
     // Asked again next version after "Later"; never again for this one once it's dismissed or done
     await ctx.globalState.update('redline.pluginOffered', s.ext)
-    if (pick === 'Choose the Redline folder') {
-      await vscode.commands.executeCommand('redline.chooseSourceFolder')
-      if (!(await status()).sourceOk) return
-    } else if (pick !== 'Install plugin') return
+    if (pick !== 'Install plugin') return
     await vscode.commands.executeCommand('redline.installPlugin')
   }
   const offerTimer = setTimeout(

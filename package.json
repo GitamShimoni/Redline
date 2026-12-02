@@ -9,13 +9,21 @@
     "type": "git",
     "url": "https://github.com/GitamShimoni/Redline.git"
   },
-  "private": true,
   "engines": {
     "vscode": "^1.90.0"
   },
   "categories": [
     "SCM Providers",
     "Other"
+  ],
+  "keywords": [
+    "claude",
+    "claude code",
+    "ai",
+    "review",
+    "diff",
+    "accept",
+    "reject"
   ],
   "activationEvents": [
     "onStartupFinished",
@@ -781,7 +789,9 @@
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
     "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --skip-license",
     "setup": "node scripts/install.mjs",
-    "ship": "node scripts/ship.mjs"
+    "ship": "node scripts/ship.mjs",
+    "publish:vscode": "npm run package && vsce publish --packagePath redline-$npm_package_version.vsix --allow-proposed-apis editorInsets",
+    "publish:openvsx": "npm run package && npx --yes ovsx publish redline-$npm_package_version.vsix"
   },
   "dependencies": {
     "diff": "^7.0.0"

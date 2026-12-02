@@ -39,7 +39,19 @@ Claude Code works fast, often in several sessions at once. The catch: you stop s
 
 ## Install
 
-You need **git**, **Node.js 20.19+ or 22.12+**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**.
+You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**.
+
+### From the extension store
+
+1. Install **Redline**: search for it in the Extensions view. VS Code gets it from the Visual Studio Marketplace, Cursor from Open VSX.
+2. Click **Install plugin** when Redline asks. This adds the Redline plugin to Claude Code, from this GitHub repo.
+3. Open Redline → **Controls** → **Rich mode** to get the real Accept / Reject buttons, then quit your editor completely (Cmd+Q) and open it again.
+
+Updates come through the Extensions view, like any extension.
+
+### From source
+
+You also need **Node.js 20.19+ or 22.12+**.
 
 ```bash
 git clone https://github.com/GitamShimoni/Redline.git
@@ -66,7 +78,7 @@ It doesn't use sudo, doesn't touch your shell profile, and downloads nothing but
 
 </details>
 
-**Update:** `git pull && npm run setup`, then quit and reopen the editor.
+**Update a source install:** `git pull && npm run setup`, then quit and reopen the editor.
 
 ## How you use it
 
@@ -203,6 +215,13 @@ Clone this repo (the Claude plugin installs from it), run `npm ci && npm run pac
 npm ci
 npm run check      # lint, format, types, tests
 npm run package    # builds redline-<version>.vsix
+```
+
+To publish a release (from the main checkout, after `npm run ship`), with `VSCE_PAT` and `OVSX_PAT` set:
+
+```bash
+npm run publish:vscode    # Visual Studio Marketplace
+npm run publish:openvsx   # Open VSX, for Cursor
 ```
 
 Press <kbd>F5</kbd> in VS Code to run the extension from source. [`CLAUDE.md`](CLAUDE.md) describes the architecture and the rules the code keeps.
