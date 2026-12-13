@@ -568,14 +568,16 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     await refreshAfter(t.rev.root)
     if (out.ok && !quiet) await advance(t.doc.uri, before)
   })
-  reg('redline.acceptFile', (u, opts) =>
-    (opts as { quiet?: boolean } | undefined)?.quiet
-      ? void doAcceptFile(u)
-      : withAdvance(toUri(u), () => doAcceptFile(u)),
-  )
-  reg('redline.rejectFile', (u, opts) => {
+  // Quiet calls (a panel row's bulk accept / reject) are awaited too: the action queue and store.quietly() only
+  // hold while the promise runs, so a dropped promise let the next action and the redraw start mid-write
+  reg('redline.acceptFile', async (u, opts) => {
+    if ((opts as { quiet?: boolean } | undefined)?.quiet) await doAcceptFile(u)
+    else await withAdvance(toUri(u), () => doAcceptFile(u))
+  })
+  reg('redline.rejectFile', async (u, opts) => {
     const o = opts as { quiet?: boolean; confirmed?: boolean } | undefined
-    return o?.quiet ? void doRejectFile(u, !!o.confirmed) : withAdvance(toUri(u), () => doRejectFile(u, !!o?.confirmed))
+    if (o?.quiet) await doRejectFile(u, !!o.confirmed)
+    else await withAdvance(toUri(u), () => doRejectFile(u, !!o?.confirmed))
   })
   reg('redline.nextFile', () => goFile(1))
   // From a change's block: the editor may not be focused (the click was in the block), so the file is passed
