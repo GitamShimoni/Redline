@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeHunks } from '../../src/core/hunks'
@@ -141,4 +141,21 @@ describe('actions on baselines', () => {
     await markUndone(irDir, e)
     await expect(prune(irDir)).resolves.toBeUndefined()
   })
+
+  it('history prunes itself as it records, so its snapshots stop growing', async () => {
+    const r = makeRepo({ 'f.txt': 'a\n' })
+    const git = new Git(r.root)
+    const irDir = await git.irDir()
+    const file = path.join(r.root, 'f.txt')
+    for (let i = 0; i < 640; i++)
+      await record(
+        irDir,
+        { action: 'accept', scope: 'change', file, rel: 'f.txt', lines: '1', sessionId: null, restores: 'baseline' },
+        'v' + i + '\n',
+      )
+    expect(readdirSync(path.join(irDir, 'history')).length).toBeLessThanOrEqual(340)
+    const kept = await list(irDir)
+    expect(kept.length).toBeLessThanOrEqual(300)
+    expect(await beforeText(irDir, kept[0]!)).toBe('v639\n')
+  }, 30_000)
 })
