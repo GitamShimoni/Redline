@@ -1,7 +1,7 @@
 {
   "name": "redline-inline-review",
   "displayName": "Redline: Review Claude Code Changes",
-  "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
+  "description": "Review Claude Code's changes line by line in VS Code and Cursor: accept, reject, undo or ask, while Claude keeps working.",
   "version": "1.0.25",
   "publisher": "gitam",
   "license": "MIT",
@@ -13,18 +13,37 @@
     "vscode": "^1.90.0"
   },
   "categories": [
+    "AI",
     "SCM Providers",
     "Other"
   ],
   "keywords": [
     "claude",
     "claude code",
+    "anthropic",
     "ai",
+    "agent",
+    "ai agent",
+    "code review",
+    "ai code review",
     "review",
     "diff",
+    "inline diff",
     "accept",
-    "reject"
+    "reject",
+    "hunk",
+    "cursor",
+    "worktree",
+    "git"
   ],
+  "galleryBanner": {
+    "color": "#2F2B27",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/GitamShimoni/Redline#readme",
+  "bugs": {
+    "url": "https://github.com/GitamShimoni/Redline/issues"
+  },
   "activationEvents": [
     "onStartupFinished",
     "workspaceContains:.git",

@@ -4,6 +4,7 @@
 
 - The store name is now **Redline: Review Claude Code Changes**, so people searching for Claude Code find it. The id stays `gitam.redline-inline-review`.
 - After 25 reviews, Controls shows one quiet line to rate Redline (or report a problem). Any answer hides it for good. No popups.
+- A clearer store page: what Redline does in one line, how it differs from Claude Code's own diff, links to both stores, and a note that Windows isn't supported yet.
 
 ## 1.0.25 (2026-12-02)
 
