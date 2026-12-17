@@ -3,6 +3,7 @@ import { registerHistory } from './ui/history'
 import { registerControls } from './ui/controls'
 import { AccountUsage } from './ui/accountUsage'
 import { PreviewGuard } from './ui/previewGuard'
+import { RejectReasons } from './ui/rejectReasons'
 import { registerCockpit, UsageBar } from './ui/cockpit'
 import { registerCommands } from './ui/commands'
 import { Decorator, Hovers, IndexContent, Lenses, ReviewBar, StatusBar } from './ui/editorUi'
@@ -51,7 +52,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   }
   const threads = new Threads(store)
   const sidebar = new Sidebar(store, log)
-  ctx.subscriptions.push(threads, sidebar, new Insets(store))
+  ctx.subscriptions.push(threads, sidebar, new Insets(store), new RejectReasons(store, log))
   registerRichModeSetup(ctx, log)
   registerCockpit(ctx, store, threads, sidebar, log)
   registerHistory(ctx, store, log)

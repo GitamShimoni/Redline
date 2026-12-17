@@ -10,6 +10,7 @@ import { config, enabled, type ReviewStore } from './store'
 import { stripEol } from '../core/text'
 import { upsertWorktree } from '../../claude-plugin/hooks/lib/registry.js'
 import { appendInbox, bumpStat, updateRegistry, type StatKey } from '../review/files'
+import { afterReject } from './rejectReasons'
 
 /** The Doc the actions use, over a VS Code document: edits go through WorkspaceEdit, so Cmd+Z undoes them. */
 export function vscodeDoc(doc: vscode.TextDocument): Doc {
@@ -246,7 +247,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     return out.ok
   }
 
-  const doRejectFile = async (arg: unknown, confirmed = false): Promise<boolean> => {
+  const doRejectFile = async (arg: unknown, confirmed = false, quiet = false): Promise<boolean> => {
     const f = await fileArgs(arg)
     if (!f) return false
     const doc = openDocFor(f.uri)
@@ -275,13 +276,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       await vscode.workspace.applyEdit(edit)
     } else report(out)
     // Only after the delete was confirmed: a cancelled reject must not tell Claude it was rejected
-    if (out.ok)
+    if (out.ok) {
       await recordOutcome(
         f.root,
         'rejected',
         `the whole of \`${f.rel}\` (it was reset to the accepted version)`,
         writer,
       )
+      if (!quiet) afterReject({ root: f.root, rel: f.rel, where: '(the whole file)', writer })
+    }
     await refreshAfter(f.root)
     return out.ok
   }
@@ -541,13 +544,14 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   reg('redline.rejectHunk', async (u, id, opts) => {
     const quiet = !!(opts as { quiet?: boolean } | undefined)?.quiet
     const whole = wholeFile(u)
-    if (whole) return quiet ? void (await doRejectFile(whole, true)) : withAdvance(whole, () => doRejectFile(whole))
+    if (whole)
+      return quiet ? void (await doRejectFile(whole, true, true)) : withAdvance(whole, () => doRejectFile(whole))
     const t = await target(u, id)
     if (!t) return
     // Rejecting the only change of a new file is rejecting the file: it's deleted (after a confirm)
     if (t.rev.status === 'added' && t.rev.hunks.length === 1)
       return quiet
-        ? void (await doRejectFile(t.doc.uri, true)) // part of a bulk reject the user already confirmed
+        ? void (await doRejectFile(t.doc.uri, true, true)) // part of a bulk reject the user already confirmed
         : withAdvance(t.doc.uri, () => doRejectFile(t.doc.uri))
     const before = pendingKeys(t.doc.uri.toString())
     const first = stripEol(t.hunk.newLines[0] ?? t.hunk.oldLines[0] ?? '')
@@ -557,13 +561,15 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
     const writer = await store.writerOf(t.rev.root, t.doc.uri.fsPath, t.hunk.newLines.map(stripEol))
     const c = await ctxFor(t.rev.root, t.doc.uri.fsPath, t.rev.rel, writer)
     const out = await rejectHunk(c, vscodeDoc(t.doc), t.hunk.id)
-    if (out.ok)
+    if (out.ok) {
       await recordOutcome(
         t.rev.root,
         'rejected',
         `\`${t.rev.rel}\` line ${t.hunk.newStart + 1} (${first || 'a removal'})`,
         writer,
       )
+      if (!quiet) afterReject({ root: t.rev.root, rel: t.rev.rel, where: `line ${t.hunk.newStart + 1}`, writer })
+    }
     report(out)
     await refreshAfter(t.rev.root)
     if (out.ok && !quiet) await advance(t.doc.uri, before)
@@ -576,7 +582,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   })
   reg('redline.rejectFile', async (u, opts) => {
     const o = opts as { quiet?: boolean; confirmed?: boolean } | undefined
-    if (o?.quiet) await doRejectFile(u, !!o.confirmed)
+    if (o?.quiet) await doRejectFile(u, !!o.confirmed, true)
     else await withAdvance(toUri(u), () => doRejectFile(u, !!o?.confirmed))
   })
   reg('redline.nextFile', () => goFile(1))
