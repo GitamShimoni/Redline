@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import * as vscode from 'vscode'
 import { FILES, userDir } from '../../claude-plugin/hooks/lib/paths.js'
 import { newestPlanSnapshot, usageText } from '../../claude-plugin/hooks/lib/usage.js'
-import { home, readText, runTool } from '../review/files'
+import { home, readStats, readText, runTool } from '../review/files'
 import { AccountUsage } from './accountUsage'
 import { insetsAvailable, insetsProbed } from './insets'
 import { argvPath } from './insetModel'
@@ -19,8 +19,12 @@ import {
   newestVsix,
   OLD_PLUGIN,
   PLUGIN,
+  showRate,
+  storeFor,
 } from './controlsModel'
 const EXTENSION_ID = 'gitam.redline-inline-review'
+/** globalState: the rating line was answered (rated, issue or hidden) */
+const RATED = 'redline.rateAnswered'
 /** The Claude plugin version this build ships with (esbuild.mjs reads it from claude-plugin/) */
 declare const __REDLINE_PLUGIN_VERSION__: string
 const BUNDLED_PLUGIN = typeof __REDLINE_PLUGIN_VERSION__ === 'string' ? __REDLINE_PLUGIN_VERSION__ : null
@@ -195,6 +199,18 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     }
   }
 
+  /** Accepts and rejects so far, over every repository Redline follows. */
+  const reviewedCount = async () => {
+    let n = 0
+    for (const root of store.model.roots()) {
+      const dir = await store.model.git(root)?.irDir()
+      if (!dir) continue
+      const st = await readStats(dir)
+      n += (st.accepted ?? 0) + (st.rejected ?? 0)
+    }
+    return n
+  }
+
   const draw = async () => {
     let s: Status
     try {
@@ -204,6 +220,19 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
       return
     }
     const killed = isKilled()
+    const rateStore = storeFor(vscode.env.appName)
+    const rateRow: Node[] = showRate(await reviewedCount(), !!ctx.globalState.get(RATED))
+      ? [
+          {
+            id: 'rate',
+            label: 'Like Redline? Rate it',
+            description: 'on ' + rateStore.name,
+            tooltip: 'A rating helps other people find Redline. Click to rate it, or to hide this line.',
+            icon: 'star-empty',
+            command: { command: 'redline.rate', args: [] },
+          },
+        ]
+      : []
     const pluginRow: Node =
       s.plugin === undefined && s.oldPlugin
         ? {
@@ -335,6 +364,7 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
         icon: 'output',
         command: { command: 'redline.showLogs', args: [] },
       },
+      ...rateRow,
       // Only for a Redline clone: a store install updates through the editor and GitHub
       ...(s.sourceOk
         ? [
@@ -524,6 +554,20 @@ export function registerControls(ctx: vscode.ExtensionContext, store: ReviewStor
     schedule()
   })
 
+  reg('redline.rate', async () => {
+    const st = storeFor(vscode.env.appName)
+    const rate = { label: '$(star-full) Rate Redline on ' + st.name }
+    const issue = { label: '$(bug) Something is wrong: tell me on GitHub' }
+    const hide = { label: '$(eye-closed) Hide this line' }
+    const pick = await vscode.window.showQuickPick([rate, issue, hide], { title: 'Thanks for using Redline' })
+    if (!pick) return
+    if (pick === rate) await vscode.env.openExternal(vscode.Uri.parse(st.url))
+    if (pick === issue)
+      await vscode.env.openExternal(vscode.Uri.parse('https://github.com/' + GITHUB_MARKETPLACE + '/issues'))
+    // Any answer hides the line for good: it's asked once, never again
+    await ctx.globalState.update(RATED, true)
+    await draw()
+  })
   reg('redline.showLogs', () => log.show())
   reg('redline.refreshControls', () => draw())
   reg('redline.focusControls', async () => {

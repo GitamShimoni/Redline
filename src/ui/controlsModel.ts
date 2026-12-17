@@ -68,3 +68,26 @@ export function snapshotFromApi(body: { five_hour?: Window | null; seven_day?: W
     sevenDayResetsAt: secs(body.seven_day?.resets_at),
   }
 }
+
+/** Reviews (accepts + rejects) before Controls quietly offers to rate Redline: enough to have an opinion. */
+export const RATE_AFTER = 25
+
+export interface Store {
+  name: string
+  url: string
+}
+
+/** Where this editor installs extensions from: VS Code uses the Marketplace, Cursor and the others Open VSX. */
+export function storeFor(appName: string): Store {
+  return /^visual studio code/i.test(appName)
+    ? {
+        name: 'the Marketplace',
+        url: 'https://marketplace.visualstudio.com/items?itemName=gitam.redline-inline-review&ssr=false#review-details',
+      }
+    : { name: 'Open VSX', url: 'https://open-vsx.org/extension/gitam/redline-inline-review' }
+}
+
+/** Whether Controls shows the rating line: after enough reviews, until rated or hidden. */
+export function showRate(reviewed: number, answered: boolean): boolean {
+  return !answered && reviewed >= RATE_AFTER
+}

@@ -1,6 +1,6 @@
 {
   "name": "redline-inline-review",
-  "displayName": "Redline Inline Review",
+  "displayName": "Redline: Review Claude Code Changes",
   "description": "Review what Claude writes, line by line, in your editor: accept, reject, undo, ask, per session and worktree.",
   "version": "1.0.25",
   "publisher": "gitam",
@@ -363,6 +363,11 @@
       {
         "command": "redline.showLogs",
         "title": "Show logs",
+        "category": "Redline"
+      },
+      {
+        "command": "redline.rate",
+        "title": "Rate Redline",
         "category": "Redline"
       },
       {

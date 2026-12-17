@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The store name is now **Redline: Review Claude Code Changes**, so people searching for Claude Code find it. The id stays `gitam.redline-inline-review`.
+- After 25 reviews, Controls shows one quiet line to rate Redline (or report a problem). Any answer hides it for good. No popups.
+
 ## 1.0.25 (2026-12-02)
 
 - New store name, **Redline Inline Review** (id `gitam.redline-inline-review`): "Redline" was already taken on the Marketplace. Commands, settings, the Claude plugin and your reviews don't change. If the old Redline is still installed, Redline offers to remove it.
