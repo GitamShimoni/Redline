@@ -2,6 +2,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import * as vscode from 'vscode'
+import { fileKey } from '../../claude-plugin/hooks/lib/paths.js'
 import { SESSION_NOTE } from '../../claude-plugin/hooks/lib/baselines.js'
 import { repoRootOf } from '../git/worktrees'
 import { beforeText, list, markUndone, prune, type HistoryEntry } from '../review/history'
@@ -125,7 +126,7 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
         throw new Error('The editor refused to delete ' + path.basename(file))
       return
     }
-    const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file)
+    const doc = vscode.workspace.textDocuments.find((d) => fileKey(d.uri.fsPath) === fileKey(file))
     if (!doc) {
       await fs.mkdir(path.dirname(file), { recursive: true })
       await fs.writeFile(file, text)
@@ -139,7 +140,7 @@ export function registerHistory(ctx: vscode.ExtensionContext, store: ReviewStore
   }
 
   const readNow = async (file: string): Promise<string | null> => {
-    const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file)
+    const doc = vscode.workspace.textDocuments.find((d) => fileKey(d.uri.fsPath) === fileKey(file))
     if (doc) return doc.getText()
     return fs.readFile(file, 'utf8').catch(() => null)
   }

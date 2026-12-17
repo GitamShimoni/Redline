@@ -2,6 +2,7 @@ import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ReviewModel } from '../../src/review/model'
 import { makeRepo } from '../helpers'
+import { fileKey } from '../../claude-plugin/hooks/lib/paths.js'
 
 const MB = 1024 * 1024
 
@@ -39,7 +40,7 @@ describe('ReviewModel on baselines', () => {
     const { r, m, bl } = await withBaseline({ 'a.txt': 'a\n' })
     const file = path.join(r.root, 'a.txt')
     await bl.add(file, 'a\n')
-    m.keepSettled = (p) => p === file
+    m.keepSettled = (p) => fileKey(p) === fileKey(file)
     await m.refreshRepo(r.root)
     expect(await bl.entry(file)).toBeDefined()
     // Cmd+Z puts Claude's line back in the open document
