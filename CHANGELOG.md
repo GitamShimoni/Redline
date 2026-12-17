@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- A clearer store page: what Redline does in one line, how it differs from Claude Code's own diff, links to both stores, and a note that Windows isn't supported yet.
+- Windows: the Claude plugin now works without a Unix shell on PATH. It runs its file commands through the shell that comes with Git for Windows, and opens the editor through cmd.
+- A clearer store page: what Redline does in one line, how it differs from Claude Code's own diff, and links to both stores.
 
 ## 1.0.25 (2026-12-02)
 

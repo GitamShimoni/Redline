@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises'
 import * as vscode from 'vscode'
 import * as path from 'node:path'
 import { assignColor, paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
-import { LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
+import { fileKey, LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
 import { newestWriter } from '../../claude-plugin/hooks/lib/sessions.js'
 import { matchWhy } from '../../claude-plugin/hooks/lib/why.js'
 import { GitRaw } from '../git/git'
@@ -271,7 +271,7 @@ export class ReviewStore implements vscode.Disposable {
     )
     await this.refreshShared()
     this.model.keepSettled = (fsPath) =>
-      vscode.workspace.textDocuments.some((d) => d.uri.scheme === 'file' && d.uri.fsPath === fsPath)
+      vscode.workspace.textDocuments.some((d) => d.uri.scheme === 'file' && fileKey(d.uri.fsPath) === fileKey(fsPath))
     const watcher = vscode.workspace.createFileSystemWatcher('**/*')
     const onFs = (uri: vscode.Uri) => {
       const at = this.model.locate(uri.fsPath)

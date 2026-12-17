@@ -33,6 +33,33 @@ export const WT_FILES = Object.freeze({
 /** A session counts as live when its heartbeat is newer than this. */
 export const LIVE_SESSION_MS = 10 * 60 * 1000
 
+/**
+ * Git for Windows' sh.exe from the output of `git --exec-path`
+ * (C:/Program Files/Git/mingw64/libexec/git-core → C:/Program Files/Git/bin/sh.exe). Null for any other git.
+ */
+export function gitShell(execPath) {
+  const p = String(execPath).trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  const m = /^([a-zA-Z]:\/.*)\/[^/]+\/libexec\/git-core$/.exec(p)
+  return m ? m[1] + '/bin/sh.exe' : null
+}
+
+const WIN_ABS = /^[a-zA-Z]:[\\/]/
+
+/**
+ * A file as a key in baselines.json, why.jsonl and history: a Windows path written as C:/x/y, the way git prints
+ * it, so the plugin (paths from git and from Claude) and the editor (c:\x\y) agree. Other paths stay as they are.
+ */
+export function fileKey(p) {
+  const s = String(p)
+  return WIN_ABS.test(s) ? s[0].toUpperCase() + s.slice(1).replace(/\\/g, '/') : s
+}
+
+/** A key as VS Code writes that path on Windows (c:\x\y), to compare with a document's fsPath. */
+export function nativePath(p) {
+  const s = String(p)
+  return WIN_ABS.test(s) ? s[0].toLowerCase() + s.slice(1).replace(/\//g, '\\') : s
+}
+
 export function dirname(p) {
   const s = String(p).replace(/[\\/]+$/, '')
   const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'))

@@ -8,6 +8,7 @@ import {
   parseManifest,
   updateBaseline,
 } from '../../claude-plugin/hooks/lib/baselines.js'
+import { fileKey } from '../../claude-plugin/hooks/lib/paths.js'
 import { readText, writeAtomic } from './files'
 
 export interface BaselineEntry {
@@ -37,7 +38,7 @@ export class Baselines {
   }
 
   private blobPath(file: string): string {
-    return path.join(this.irDir, 'baselines', baselineKey(file))
+    return path.join(this.irDir, 'baselines', baselineKey(fileKey(file)))
   }
 
   async manifest(): Promise<Manifest> {
@@ -66,8 +67,9 @@ export class Baselines {
     return next
   }
 
+  /** A file is looked up by its key (fileKey): on Windows the plugin writes C:/x/y, the editor has c:\\x\\y. */
   async entry(file: string): Promise<BaselineEntry | undefined> {
-    return (await this.manifest()).files[file]
+    return (await this.manifest()).files[fileKey(file)]
   }
 
   /**
@@ -87,7 +89,11 @@ export class Baselines {
     if (await this.entry(file)) return
     if (text !== null && !binary) await writeAtomic(this.blobPath(file), text)
     await this.write((m) =>
-      addBaseline(m, file, { existed: text !== null || binary, sessionId, ...(binary ? { binary: true } : {}) }),
+      addBaseline(m, fileKey(file), {
+        existed: text !== null || binary,
+        sessionId,
+        ...(binary ? { binary: true } : {}),
+      }),
     )
   }
 
@@ -98,12 +104,12 @@ export class Baselines {
       return
     }
     if (text !== null) await writeAtomic(this.blobPath(file), text)
-    await this.write((m) => updateBaseline(m, file, { existed: text !== null, ts: Date.now() }))
+    await this.write((m) => updateBaseline(m, fileKey(file), { existed: text !== null, ts: Date.now() }))
   }
 
   /** Forgets a file: nothing left to review there. */
   async drop(file: string): Promise<void> {
-    await this.write((m) => dropBaseline(m, file))
+    await this.write((m) => dropBaseline(m, fileKey(file)))
     await fs.rm(this.blobPath(file), { force: true })
   }
 

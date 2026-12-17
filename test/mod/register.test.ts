@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { makeRepo } from '../helpers'
+import { fileKey } from '../../claude-plugin/hooks/lib/paths.js'
 
 type Handler = ($: unknown, e: Record<string, unknown>, next: (e: unknown) => unknown) => unknown
 
@@ -121,7 +122,7 @@ describe('the Claude Code mod (fake host, real git)', () => {
     )
     expect(existsSync(path.join(r.root, '.git', 'inline-review', 'active'))).toBe(true)
     const manifest = JSON.parse(readFileSync(path.join(r.root, '.git', 'inline-review', 'baselines.json'), 'utf8'))
-    const entry = manifest.files[path.join(r.root, 'a.txt')]
+    const entry = manifest.files[fileKey(path.join(r.root, 'a.txt'))]
     expect(entry).toMatchObject({ existed: true, sessionId: 'sess-1' })
     expect(readFileSync(path.join(r.root, '.git', 'inline-review', 'baselines', entry.key), 'utf8')).toBe('mine\n')
   })
@@ -177,7 +178,7 @@ describe('changes made by shell commands', () => {
     await h.fire('turn.complete', {})
     const ir = path.join(r.root, '.git', 'worktrees', path.basename(wt), 'inline-review')
     const manifest = JSON.parse(readFileSync(path.join(ir, 'baselines.json'), 'utf8'))
-    const e = manifest.files[path.join(wt, 'a.txt')]
+    const e = manifest.files[fileKey(path.join(wt, 'a.txt'))]
     expect(e).toMatchObject({ existed: true })
     expect(readFileSync(path.join(ir, 'baselines', e.key), 'utf8')).toBe('a\n')
     expect(readFileSync(path.join(ir, 'why.jsonl'), 'utf8')).toContain('"via":"shell"')

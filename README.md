@@ -50,9 +50,7 @@ Claude Code works fast, often in several sessions at once. The catch: you stop s
 
 ## Install
 
-You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**, on **macOS or Linux**.
-
-> **Windows:** not supported yet, because the Claude plugin still uses Unix commands. It's next on the list.
+You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**, on **macOS, Linux or Windows**. On Windows, the Claude plugin runs its commands through the shell that comes with Git for Windows.
 
 ### From the extension store
 
