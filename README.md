@@ -106,6 +106,8 @@ It doesn't use sudo, doesn't touch your shell profile, and downloads nothing but
   <img src="docs/images/blocks.png" alt="Two Redline blocks: the lines Claude removed in red, the new code in green, and Reject and Accept buttons with Ask, Why and Diff above each change" width="100%">
 </p>
 
+**Teach it once.** After a reject, a small **Why?** shows in the status bar for a few seconds. Ignore it, or click it and say why ("no comments", "use our logger"). Claude hears the reason with your next prompt. When you give the same reason three times, a quiet **Rule?** offers to add it to the project's `CLAUDE.md`, so Claude stops doing it. Turn it off with `redline.learnFromRejects`.
+
 **3. Move on.** The bar at the bottom jumps to the next change and the next file, and opens the next file when one is done. **Accept all** in Claude's band takes everything at once, and you can still undo it from History.
 
 ### The Redline sidebar

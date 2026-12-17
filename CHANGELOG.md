@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- After a reject, a small **Why?** in the status bar lets you tell Claude why (optional, gone after a few seconds). A reason you give three times is offered as a rule for `CLAUDE.md`. Setting: `redline.learnFromRejects`.
+
 ## 1.0.25 (2026-12-02)
 
 - New store name, **Redline Inline Review** (id `gitam.redline-inline-review`): "Redline" was already taken on the Marketplace. Commands, settings, the Claude plugin and your reviews don't change. If the old Redline is still installed, Redline offers to remove it.

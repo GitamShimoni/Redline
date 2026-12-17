@@ -74,6 +74,11 @@
           "default": "auto",
           "description": "How changes are shown."
         },
+        "redline.learnFromRejects": {
+          "type": "boolean",
+          "default": true,
+          "description": "After you reject a change, show a small \"Why?\" in the status bar for a few seconds. Click it to tell Claude why; a reason you give a few times is offered as a rule for CLAUDE.md. Ignore it and nothing happens."
+        },
         "redline.stageOnAccept": {
           "type": "boolean",
           "default": true,
@@ -332,6 +337,16 @@
       {
         "command": "redline.addClaudeNotes",
         "title": "Add review notes to this repo's CLAUDE.md",
+        "category": "Redline"
+      },
+      {
+        "command": "redline.rejectReason",
+        "title": "Say why I rejected the last change",
+        "category": "Redline"
+      },
+      {
+        "command": "redline.reviewRuleSuggestion",
+        "title": "Review the suggested rule for Claude",
         "category": "Redline"
       },
       {

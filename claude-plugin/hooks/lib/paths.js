@@ -28,6 +28,7 @@ export const WT_FILES = Object.freeze({
   outbox: 'outbox.jsonl',
   threads: 'threads.json',
   stats: 'stats.json',
+  reasons: 'reasons.json',
 })
 
 /** A session counts as live when its heartbeat is newer than this. */

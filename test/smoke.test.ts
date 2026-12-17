@@ -12,6 +12,7 @@ const source = [
   'history.ts',
   'controls.ts',
   'previewGuard.ts',
+  'rejectReasons.ts',
   'accountUsage.ts',
 ]
   .map((f) => readFileSync(path.join(ui, f), 'utf8'))
