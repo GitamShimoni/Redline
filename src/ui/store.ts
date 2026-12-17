@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises'
 import * as vscode from 'vscode'
 import * as path from 'node:path'
 import { assignColor, paletteEntry } from '../../claude-plugin/hooks/lib/colors.js'
+import { reviewOrder } from '../core/order'
 import { LIVE_SESSION_MS } from '../../claude-plugin/hooks/lib/paths.js'
 import { newestWriter } from '../../claude-plugin/hooks/lib/sessions.js'
 import { matchWhy } from '../../claude-plugin/hooks/lib/why.js'
@@ -103,10 +104,13 @@ export class ReviewStore implements vscode.Disposable {
 
   /**
    * Pending files to step through: paused worktrees are left out, except `current` (the worktree you're
-   * reviewing, so its own files still come next). Empty while Redline is off.
+   * reviewing, so its own files still come next), most important first (see reviewOrder). Empty while Redline
+   * is off.
    */
   reviewFiles(current?: string): RepoFile[] {
-    return enabled() ? reviewable(this.model.pendingFiles(), this.paused, current) : []
+    if (!enabled()) return []
+    const files = reviewable(this.model.pendingFiles(), this.paused, current)
+    return config().get<string>('reviewOrder', 'importance') === 'path' ? files : reviewOrder(files)
   }
 
   /** The session working in this worktree with a recent heartbeat, if any. */

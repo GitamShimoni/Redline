@@ -56,6 +56,16 @@
           "default": 1024,
           "description": "Larger files get file-level Accept / Reject only."
         },
+        "redline.reviewOrder": {
+          "type": "string",
+          "enum": ["importance", "path"],
+          "enumDescriptions": [
+            "The most important file first (risky paths like auth, payments, migrations and CI, and bigger changes), then on through the same folder and the folders next to it. Tests come after code, docs and lockfiles last.",
+            "Alphabetical by path."
+          ],
+          "default": "importance",
+          "description": "The order Next file and auto-advance take you through the files to review. Each file is finished top to bottom before the next."
+        },
         "redline.autoAdvance": {
           "type": "boolean",
           "default": true,

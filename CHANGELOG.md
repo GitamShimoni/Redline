@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Next file and auto-advance now go most important file first, then through the same folder and the folders next to it, instead of alphabetically. Tests come after code, docs and lockfiles last. Setting: `redline.reviewOrder` (`importance` or `path`).
+
 ## 1.0.25 (2026-12-02)
 
 - New store name, **Redline Inline Review** (id `gitam.redline-inline-review`): "Redline" was already taken on the Marketplace. Commands, settings, the Claude plugin and your reviews don't change. If the old Redline is still installed, Redline offers to remove it.
