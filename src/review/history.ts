@@ -24,6 +24,8 @@ export interface HistoryEntry {
 const LIST = 'history.jsonl'
 const DIR = 'history'
 const KEEP = 300
+const PRUNE_EVERY = 20
+const recorded = new Map<string, number>()
 
 export async function record(
   irDir: string,
@@ -38,6 +40,10 @@ export async function record(
   }
   if (before !== null) await writeAtomic(path.join(irDir, DIR, entry.id), before)
   await appendJsonl(path.join(irDir, LIST), entry)
+  // Every accept and reject keeps a full copy of the file: prune now and then, or history/ grows forever
+  const n = recorded.get(irDir) ?? 0
+  recorded.set(irDir, n + 1)
+  if (n % PRUNE_EVERY === 0) await prune(irDir).catch(() => undefined)
   return entry
 }
 
