@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { FILES, WT_FILES, userDir } from '../../claude-plugin/hooks/lib/paths.js'
+import { FILES, WT_FILES, nativePath, userDir } from '../../claude-plugin/hooks/lib/paths.js'
 import { parseJson, parseJsonl, toJsonl } from '../../claude-plugin/hooks/lib/jsonl.js'
 import { parseRegistry } from '../../claude-plugin/hooks/lib/registry.js'
 
@@ -126,7 +126,10 @@ export async function readWhy(irDir: string): Promise<WhyRecordT[]> {
   }
   const hit = whyCache.get(p)
   if (hit && hit.stamp === stamp) return hit.records
-  const records = await readJsonl<WhyRecordT>(p)
+  // The plugin writes Windows paths as C:/x/y; the editor compares with c:\\x\\y
+  const records = (await readJsonl<WhyRecordT>(p)).map((r) =>
+    typeof r.file === 'string' ? { ...r, file: nativePath(r.file) } : r,
+  )
   whyCache.set(p, { stamp, records })
   return records
 }

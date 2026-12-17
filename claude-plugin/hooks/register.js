@@ -14,7 +14,7 @@ import { messagePrompt, notesContext, undelivered } from './lib/inbox.js'
 import { parseJson, parseJsonl, toJsonl } from './lib/jsonl.js'
 import { parseRegistry, upsertWorktree } from './lib/registry.js'
 import { paletteEntry } from './lib/colors.js'
-import { FILES, WT_FILES, basename, dirname, gitShell, resolvePath, userDir } from './lib/paths.js'
+import { FILES, WT_FILES, basename, dirname, fileKey, gitShell, resolvePath, userDir } from './lib/paths.js'
 import { workspaceJson } from './lib/workspace.js'
 import { usageText } from './lib/usage.js'
 import { filesBy, isForMe } from './lib/sessions.js'
@@ -591,7 +591,7 @@ async function absorbShellChanges($) {
     let changed = 0
     for (const rel of paths) {
       if (start.dirtySkipped && start.dirtySkipped.has(rel)) continue
-      const file = root + '/' + rel
+      const file = fileKey(root + '/' + rel)
       if (manifest.files[file]) continue
       const before = start.dirty.has(rel)
         ? start.dirty.get(rel)
@@ -821,7 +821,8 @@ export function register(on) {
     const off = await isOff($).catch(() => false)
     if (!off) {
       try {
-        const file = e.file_path || e.notebook_path
+        const raw = e.file_path || e.notebook_path
+        const file = raw && fileKey(raw)
         if (file) await beforeEdit($, file)
       } catch (err) {
         logError($, 'before an edit', err)
@@ -830,7 +831,8 @@ export function register(on) {
     const result = await next(e)
     if (off) return result
     try {
-      const file = e.file_path || e.notebook_path
+      const raw = e.file_path || e.notebook_path
+      const file = raw && fileKey(raw)
       const ok = result && !result.deny && !result.isError
       if (file && ok) {
         const text =

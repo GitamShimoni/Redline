@@ -18,6 +18,8 @@ describe('Git', () => {
     const r = makeRepo({ 'run.sh': 'echo 1\n' })
     chmodSync(path.join(r.root, 'run.sh'), 0o755)
     r.git('add', 'run.sh')
+    // Windows has no exec bit on disk: set it in the index, as git does on a checkout from a Unix repo
+    r.git('update-index', '--chmod=+x', 'run.sh')
     const g = new Git(r.root)
     await g.writeIndex('run.sh', 'echo 2\nno-eol')
     expect(r.git('show', ':run.sh')).toBe('echo 2\nno-eol')

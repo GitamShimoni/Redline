@@ -4,6 +4,7 @@ import { computeHunks, type Hunk } from '../core/hunks'
 import { splitLines } from '../core/text'
 import { Git, type PendingStatus } from '../git/git'
 import { Baselines } from './baselines'
+import { nativePath } from '../../claude-plugin/hooks/lib/paths.js'
 
 export type ReviewStatus = PendingStatus | 'clean' | 'binary' | 'tooLarge'
 
@@ -119,7 +120,8 @@ export class ReviewModel {
     const active = (await repo.git.isActive()) || files.length > 0
     const pending: RepoFile[] = []
     const settled: string[] = []
-    for (const [fsPath, e] of files) {
+    for (const [key, e] of files) {
+      const fsPath = nativePath(key)
       const rawRel = path.relative(root, fsPath)
       if (isOutside(rawRel)) continue
       const rel = rawRel.split(path.sep).join('/')
