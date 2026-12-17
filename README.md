@@ -5,15 +5,14 @@
 <h1 align="center">Redline</h1>
 
 <p align="center">
-  <strong>Review what Claude writes, line by line, inside your own editor.</strong><br>
-  Every change lands in the file with <b>Accept</b> and <b>Reject</b> on it, the way Cursor does it, for Claude Code.
+  <strong>Let Claude Code run fast. Nothing reaches git until you've looked at it.</strong><br>
+  Every change Claude makes lands in the file with <b>Accept</b> and <b>Reject</b> on it, in VS Code or Cursor, while Claude keeps working.
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043?style=flat-square" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/VS%20Code-%E2%9C%93-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white" alt="VS Code">
-  <img src="https://img.shields.io/badge/Cursor-%E2%9C%93-111111?style=flat-square" alt="Cursor">
-  <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Claude Code plugin">
+  <a href="https://marketplace.visualstudio.com/items?itemName=gitam.redline-inline-review"><b>VS Code Marketplace</b></a> ·
+  <a href="https://open-vsx.org/extension/gitam/redline-inline-review"><b>Open VSX</b></a> (Cursor, Windsurf, VSCodium) ·
+  <a href="LICENSE">MIT</a> · free, and nothing leaves your machine
 </p>
 
 <p align="center">
@@ -30,20 +29,34 @@
 
 ## Why Redline
 
-Claude Code works fast, often in several sessions at once. The catch: you stop seeing your own code change. Redline puts every edit back in front of you, **in the file, where it happened**, so you keep or drop each one in a second, and Claude keeps working.
+Claude Code works fast, often in several sessions at once. The catch: you stop seeing your own code change. Redline puts every edit back in front of you, **in the file, where it happened**, so you keep or drop each one in a second, and Claude never waits for you.
 
 - **See every change in place.** New code is highlighted, removed code shows in red, each worktree has its own color.
-- **Decide per change.** ✓ Accept, ✕ Reject, ask Claude about it, or see why it made it.
-- **Nothing is lost.** Reject is a normal edit (Cmd+Z undoes it), and History can undo any accept or reject.
+- **Decide per change.** ✓ Accept, ✕ Reject, ask Claude about it, or see the prompt that made it.
+- **Catches everything Claude changed.** Edits through Claude's edit tools and files it changed by running commands.
 - **Your own work stays out.** Only what Claude changed is up for review, never your uncommitted work.
+- **Nothing is lost.** Reject is a normal edit (Cmd+Z undoes it), and History can undo any accept or reject.
+- **Talk back.** Ask about a change or ask for a fix, and the note goes to the Claude session that made it.
+
+### How it's different
+
+| | Claude Code's own diff | Review the whole diff at the end | **Redline** |
+| --- | --- | --- | --- |
+| Claude keeps working while you review | Only if you auto-accept and review later | Yes | **Yes** |
+| Review in the file, change by change | One edit at a time, before it's written | Usually one big diff | **Yes, after it's written** |
+| Your own edits kept apart from Claude's | Yes | No, it's one diff against git | **Yes** |
+| Several sessions and worktrees in one list | No | No | **Yes** |
+| Undo a single accept or reject later | No | No | **Yes** |
 
 ## Install
 
-You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**.
+You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)** and **VS Code** or **Cursor**, on **macOS or Linux**.
+
+> **Windows:** not supported yet, because the Claude plugin still uses Unix commands. It's next on the list.
 
 ### From the extension store
 
-1. Install **Redline Inline Review**: search for it in the Extensions view. VS Code gets it from the Visual Studio Marketplace, Cursor from Open VSX.
+1. Install **Redline** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gitam.redline-inline-review), or search for "Redline Claude" in the Extensions view. Cursor and other VS Code forks get it from [Open VSX](https://open-vsx.org/extension/gitam/redline-inline-review).
 2. Click **Install plugin** when Redline asks. This adds the Redline plugin to Claude Code, from this GitHub repo.
 3. Open Redline → **Controls** → **Rich mode** to get the real Accept / Reject buttons, then quit your editor completely (Cmd+Q) and open it again.
 
@@ -61,8 +74,7 @@ npm run setup
 
 Then **quit your editor completely** (Cmd+Q) and open it again. That's it.
 
-> [!TIP]
-> Claude sessions that were already open pick Redline up after you type `/reload-plugins` in them.
+> **Tip:** Claude sessions that were already open pick Redline up after you type `/reload-plugins` in them.
 
 <details>
 <summary><b>What <code>npm run setup</code> does</b></summary>
@@ -220,6 +232,12 @@ npm run package    # builds redline-inline-review-<version>.vsix
 To publish a release to the Marketplace and Open VSX, follow [`RELEASING.md`](RELEASING.md).
 
 Press <kbd>F5</kbd> in VS Code to run the extension from source. [`CLAUDE.md`](CLAUDE.md) describes the architecture and the rules the code keeps.
+
+## Feedback
+
+Found a bug or have an idea? [Open an issue](https://github.com/GitamShimoni/Redline/issues).
+
+If Redline saves you time, a rating on the [Marketplace](https://marketplace.visualstudio.com/items?itemName=gitam.redline-inline-review&ssr=false#review-details) or [Open VSX](https://open-vsx.org/extension/gitam/redline-inline-review) helps other people find it.
 
 ## License
 
