@@ -118,7 +118,7 @@ It doesn't use sudo, doesn't touch your shell profile, and downloads nothing but
   <img src="docs/images/blocks.png" alt="Two Redline blocks: the lines Claude removed in red, the new code in green, and Reject and Accept buttons with Ask, Why and Diff above each change" width="100%">
 </p>
 
-**3. Move on.** The bar at the bottom jumps to the next change and the next file, and opens the next file when one is done. **Accept all** in Claude's band takes everything at once, and you can still undo it from History.
+**3. Move on.** The bar at the bottom jumps to the next change and the next file, and opens the next file when one is done. Files come most important first (auth, payments, migrations, CI and the biggest changes), then on through the same folder and the ones next to it, so you don't jump around the codebase. Tests come after the code, docs and lockfiles last. Prefer plain path order? Set `redline.reviewOrder` to `path`. **Accept all** in Claude's band takes everything at once, and you can still undo it from History.
 
 ### The Redline sidebar
 
