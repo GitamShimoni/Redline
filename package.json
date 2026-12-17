@@ -1,6 +1,6 @@
 {
   "name": "redline-inline-review",
-  "displayName": "Redline Inline Review",
+  "displayName": "Redline: Review Claude Code Changes",
   "description": "Review Claude Code's changes line by line in VS Code and Cursor: accept, reject, undo or ask, while Claude keeps working.",
   "version": "1.0.25",
   "publisher": "gitam",
@@ -382,6 +382,11 @@
       {
         "command": "redline.showLogs",
         "title": "Show logs",
+        "category": "Redline"
+      },
+      {
+        "command": "redline.rate",
+        "title": "Rate Redline",
         "category": "Redline"
       },
       {
