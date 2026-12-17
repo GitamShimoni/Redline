@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A clearer store page: what Redline does in one line, how it differs from Claude Code's own diff, links to both stores, and a note that Windows isn't supported yet.
+
 ## 1.0.25 (2026-12-02)
 
 - New store name, **Redline Inline Review** (id `gitam.redline-inline-review`): "Redline" was already taken on the Marketplace. Commands, settings, the Claude plugin and your reviews don't change. If the old Redline is still installed, Redline offers to remove it.
