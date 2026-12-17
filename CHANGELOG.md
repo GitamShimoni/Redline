@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Next file and auto-advance now go most important file first, then through the same folder and the folders next to it, instead of alphabetically. Tests come after code, docs and lockfiles last. Setting: `redline.reviewOrder` (`importance` or `path`).
+- A clearer store page: what Redline does in one line, how it differs from Claude Code's own diff, links to both stores, and a note that Windows isn't supported yet.
 
 ## 1.0.25 (2026-12-02)
 
