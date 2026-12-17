@@ -7,6 +7,7 @@ import {
   prByBranch,
   worktreeStatus,
 } from '../../claude-plugin/hooks/lib/git-info.js'
+import { gitShell } from '../../claude-plugin/hooks/lib/paths.js'
 import { messagePrompt, notesContext, undelivered } from '../../claude-plugin/hooks/lib/inbox.js'
 import { newestPlanSnapshot, snapshotFromStatus, usageLevel, usageText } from '../../claude-plugin/hooks/lib/usage.js'
 import { lastAssistantText, matchWhy, whyRecord } from '../../claude-plugin/hooks/lib/why.js'
@@ -122,5 +123,20 @@ describe('git-info', () => {
     ).toBe('MERGED')
     expect(checksLabel([{ conclusion: 'SUCCESS' }, { conclusion: 'FAILURE' }])).toBe('✗ checks')
     expect(checksLabel([{ conclusion: 'SUCCESS' }])).toBe('✓ checks')
+  })
+})
+
+describe('gitShell', () => {
+  it("finds Git for Windows' sh.exe from git --exec-path", () => {
+    expect(gitShell('C:/Program Files/Git/mingw64/libexec/git-core\n')).toBe('C:/Program Files/Git/bin/sh.exe')
+    expect(gitShell('C:\\Users\\me\\AppData\\Local\\Programs\\Git\\clangarm64\\libexec\\git-core')).toBe(
+      'C:/Users/me/AppData/Local/Programs/Git/bin/sh.exe',
+    )
+  })
+
+  it('is null for git on macOS and Linux, and for nothing', () => {
+    expect(gitShell('/usr/lib/git-core')).toBeNull()
+    expect(gitShell('/opt/homebrew/opt/git/libexec/git-core')).toBeNull()
+    expect(gitShell('')).toBeNull()
   })
 })

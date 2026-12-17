@@ -14,7 +14,7 @@ import { messagePrompt, notesContext, undelivered } from './lib/inbox.js'
 import { parseJson, parseJsonl, toJsonl } from './lib/jsonl.js'
 import { parseRegistry, upsertWorktree } from './lib/registry.js'
 import { paletteEntry } from './lib/colors.js'
-import { FILES, WT_FILES, basename, dirname, resolvePath, userDir } from './lib/paths.js'
+import { FILES, WT_FILES, basename, dirname, gitShell, resolvePath, userDir } from './lib/paths.js'
 import { workspaceJson } from './lib/workspace.js'
 import { usageText } from './lib/usage.js'
 import { filesBy, isForMe } from './lib/sessions.js'
@@ -36,6 +36,10 @@ const S = {
   editor: 'code',
   /** macOS (apps open by name with `open -a`); null until checked */
   darwin: null,
+  /** Windows (Git for Windows' shell; editors start through cmd) */
+  win: false,
+  /** the POSIX shell every file command runs in; null until found */
+  sh: null,
   busy: false,
   prompt: '',
   /** The session's first request: how the editor names this session. */
@@ -106,12 +110,29 @@ async function readFile($, p) {
   }
 }
 
+/**
+ * A POSIX shell: `sh` on macOS and Linux. On Windows `sh` is often not on PATH, so it is the sh.exe that
+ * ships with Git for Windows (Redline needs git anyway), found from `git --exec-path`.
+ */
+async function shell($) {
+  if (S.sh) return S.sh
+  if ((await run($, ['sh', '-c', 'exit 0'])) !== null) return (S.sh = 'sh')
+  const found = gitShell((await run($, ['git', '--exec-path'])) || '')
+  if (found && (await run($, [found, '-c', 'exit 0'])) !== null) return (S.sh = found)
+  return 'sh'
+}
+
+/** Runs a shell script with its arguments as "$1", "$2", …: stdout, or null if it failed. */
+async function sh($, script, ...args) {
+  return run($, [await shell($), '-c', script, '_', ...args])
+}
+
 /** Atomic: a temp file, then mv over the target. */
 async function writeFile($, p, text) {
-  await run($, ['mkdir', '-p', dirname(p)])
+  await sh($, 'mkdir -p "$1"', dirname(p))
   const tmp = p + '.' + Date.now() + '.' + Math.random().toString(36).slice(2, 8) + '.tmp'
   await $.fs.write(tmp, text)
-  await run($, ['mv', '-f', tmp, p])
+  await sh($, 'mv -f "$1" "$2"', tmp, p)
 }
 
 /** Appends a JSON line. Only why.jsonl is trimmed: the outbox must keep every delivered id. */
@@ -137,7 +158,7 @@ async function isOff($) {
 async function setOff($, off) {
   const p = userDir(S.home) + '/' + FILES.off
   if (off) await writeFile($, p, new Date().toISOString() + ' (turned off in Claude)\n')
-  else await run($, ['rm', '-f', p])
+  else await sh($, 'rm -f "$1"', p)
   offCache = { at: Date.now(), value: off }
   $.ui.invalidate('ui.render')
 }
@@ -242,7 +263,7 @@ async function registerWorktree($, wt) {
 /** Keeps the Review window's workspace file in step with the registry. */
 async function writeWorkspace($, reg) {
   const live = []
-  for (const e of reg.worktrees) if ((await run($, ['test', '-d', e.path])) !== null) live.push(e)
+  for (const e of reg.worktrees) if ((await sh($, 'test -d "$1"', e.path)) !== null) live.push(e)
   await writeFile($, userDir(S.home) + '/' + FILES.workspace, JSON.stringify(workspaceJson(live), null, 2))
 }
 
@@ -428,10 +449,12 @@ async function openInEditor($) {
     await writeWorkspace($, reg)
     // On a Mac, open the app by name: the `code` command on PATH is often Cursor's (Cursor can install one)
     const app = S.editor === 'cursor' ? 'Cursor' : 'Visual Studio Code'
-    if (S.darwin === null) S.darwin = ((await run($, ['uname', '-s'])) || '').trim() === 'Darwin'
+    if (S.darwin === null) await detectOs($)
     const mac = S.darwin ? await $.process.run(['open', '-a', app, ws], { timeoutMs: 15000 }).catch(() => null) : null
     if (mac && mac.exitCode === 0) return
-    const r = await $.process.run([S.editor, ws], { timeoutMs: 15000 }).catch(() => null)
+    // On Windows `code` and `cursor` are .cmd scripts, which only cmd can start
+    const argv = S.win ? ['cmd', '/d', '/c', S.editor, ws] : [S.editor, ws]
+    const r = await $.process.run(argv, { timeoutMs: 15000 }).catch(() => null)
     if (r && r.exitCode === 0) return
   }
   $.ui.toast(`Could not open the editor. Put the "${S.editor}" command on PATH, or run /redline editor cursor|code.`)
@@ -439,9 +462,18 @@ async function openInEditor($) {
 
 // ---------- hooks ----------
 
+async function detectOs($) {
+  const os = ((await sh($, 'uname -s')) || '').trim()
+  S.darwin = os === 'Darwin'
+  S.win = /MINGW|MSYS|CYGWIN|Windows/i.test(os)
+}
+
 async function start($) {
-  S.home = ((await run($, ['sh', '-c', 'printf %s "$HOME"'])) || '').trim()
-  S.cwd = ((await run($, ['pwd'])) || '').trim()
+  await detectOs($)
+  // Git for Windows' shell names folders /c/Users/…; cygpath -m gives C:/Users/…, which Windows programs read
+  const native = S.win ? 'cygpath -m' : 'printf %s'
+  S.home = ((await sh($, native + ' "$HOME"')) || '').trim()
+  S.cwd = ((await sh($, native + ' "$PWD"')) || '').trim()
   try {
     S.sessionId = (await $.session.id()) || null
   } catch {
@@ -634,13 +666,11 @@ async function loadMark($) {
   const dir = userDir(S.home)
   let source = avatarSource('svg', await readFile($, dir + '/avatar.svg'))
   if (!source) {
-    const out = await run($, [
-      'sh',
-      '-c',
+    const out = await sh(
+      $,
       'cd "$1" 2>/dev/null || exit 0; for f in avatar.png avatar.jpg avatar.jpeg; do if [ -f "$f" ]; then echo "$f"; base64 < "$f" | tr -d "\\n"; exit 0; fi; done',
-      '_',
       dir,
-    ])
+    )
     if (out && out.includes('\n')) {
       const [name, data] = [out.slice(0, out.indexOf('\n')), out.slice(out.indexOf('\n') + 1)]
       source = avatarSource(name.endsWith('.png') ? 'png' : 'jpg', data)
@@ -687,7 +717,7 @@ async function acceptAllMine($) {
     let fresh = parseManifest(await readFile($, mp))
     for (const file of files) fresh = dropBaseline(fresh, file)
     await writeFile($, mp, JSON.stringify(fresh, null, 1))
-    for (const key of droppedKeys) await run($, ['rm', '-f', wt.irDir + '/baselines/' + key])
+    for (const key of droppedKeys) await sh($, 'rm -f "$1"', wt.irDir + '/baselines/' + key)
     const p = await pendingOf($, wt)
     S.myCounts.set(wt.root, S.sessionId ? (await myPendingIn($, wt)).length : p.files)
   }

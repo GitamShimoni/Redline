@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Windows: the Claude plugin now works without a Unix shell on PATH. It runs its file commands through the shell that comes with Git for Windows, and opens the editor through cmd.
+
 ## 1.0.25 (2026-12-02)
 
 - New store name, **Redline Inline Review** (id `gitam.redline-inline-review`): "Redline" was already taken on the Marketplace. Commands, settings, the Claude plugin and your reviews don't change. If the old Redline is still installed, Redline offers to remove it.
