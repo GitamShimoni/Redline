@@ -56,7 +56,7 @@ You need **git**, **[Claude Code](https://docs.claude.com/en/docs/claude-code)**
 
 ### From the extension store
 
-1. Install **Redline Inline Review** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gitam.redline-inline-review), or search for it in the Extensions view. Cursor and other VS Code forks get it from [Open VSX](https://open-vsx.org/extension/gitam/redline-inline-review).
+1. Install **Redline** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gitam.redline-inline-review), or search for "Redline Claude" in the Extensions view. Cursor and other VS Code forks get it from [Open VSX](https://open-vsx.org/extension/gitam/redline-inline-review).
 2. Click **Install plugin** when Redline asks. This adds the Redline plugin to Claude Code, from this GitHub repo.
 3. Open Redline → **Controls** → **Rich mode** to get the real Accept / Reject buttons, then quit your editor completely (Cmd+Q) and open it again.
 
