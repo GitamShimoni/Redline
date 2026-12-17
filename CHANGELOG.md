@@ -3,6 +3,7 @@
 ## Unreleased
 
 - After a reject, a small **Why?** in the status bar lets you tell Claude why (optional, gone after a few seconds). A reason you give three times is offered as a rule for `CLAUDE.md`. Setting: `redline.learnFromRejects`.
+- A clearer store page: what Redline does in one line, how it differs from Claude Code's own diff, links to both stores, and a note that Windows isn't supported yet.
 
 ## 1.0.25 (2026-12-02)
 
