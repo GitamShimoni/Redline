@@ -249,6 +249,18 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
   const doRejectFile = async (arg: unknown, confirmed = false): Promise<boolean> => {
     const f = await fileArgs(arg)
     if (!f) return false
+    // A file Claude created is deleted by a reject: ask before rejectFile writes its History entry, so a
+    // cancelled delete leaves no "rejected" row behind (and no Undo that would rewrite the file)
+    const created = (await (await model.baselines(f.root))?.entry(f.uri.fsPath))?.existed === false
+    if (created && !confirmed) {
+      const ok =
+        (await vscode.window.showWarningMessage(
+          `Delete new file ${f.rel}?`,
+          { modal: true, detail: 'You can undo this with Cmd+Z / Ctrl+Z.' },
+          'Delete',
+        )) === 'Delete'
+      if (!ok) return false
+    }
     const doc = openDocFor(f.uri)
     const writer = await store.writerOf(f.root, f.uri.fsPath, [])
     const out = await rejectFile(
@@ -262,17 +274,12 @@ export function registerCommands(ctx: vscode.ExtensionContext, store: ReviewStor
       if (vscode.window.activeTextEditor?.document.uri.scheme === IndexContent.scheme)
         await vscode.window.showTextDocument(f.uri, { preview: false })
     } else if (out.ok && out.deleteFile) {
-      const ok =
-        confirmed ||
-        (await vscode.window.showWarningMessage(
-          `Delete new file ${f.rel}?`,
-          { modal: true, detail: 'You can undo this with Cmd+Z / Ctrl+Z.' },
-          'Delete',
-        )) === 'Delete'
-      if (!ok) return false
       const edit = new vscode.WorkspaceEdit()
       edit.deleteFile(f.uri, { ignoreIfNotExists: true })
-      await vscode.workspace.applyEdit(edit)
+      if (!(await vscode.workspace.applyEdit(edit))) {
+        report({ ok: false, reason: 'error', message: `The editor refused to delete ${f.rel}` })
+        return false
+      }
     } else report(out)
     // Only after the delete was confirmed: a cancelled reject must not tell Claude it was rejected
     if (out.ok)
